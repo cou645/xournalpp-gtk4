@@ -212,52 +212,6 @@ static int applib_glib_rename(lua_State* L) {
 
 
 /**
- * THIS FUNCTION IS DEPRECATED AND WILL BE REMOVED SOON. Use applib_fileDialogSave() instead.
- *
- * @deprecated
- * Create a 'Save As' native dialog and return as a string
- * the filepath of the location the user chose to save.
- *
- * @param filename string suggestion for a filename, defaults to "Untitled"
- * @return string path of the selected location
- *
- * Examples:
- *   local filename = app.saveAs() -- defaults to suggestion "Untitled"
- *   local filename = app.saveAs("foo") -- suggests "foo" as filename
- */
-static int applib_saveAs(lua_State* L) {
-    gint res;
-    int args_returned = 0;  // change to 1 if user chooses file
-
-    const char* filename = luaL_checkstring(L, -1);
-
-    // Create a 'Save As' native dialog
-    xoj::util::GObjectSPtr<GtkFileChooserNative> native(
-            gtk_file_chooser_native_new(_("Save file"), nullptr, GTK_FILE_CHOOSER_ACTION_SAVE, nullptr, nullptr),
-            xoj::util::adopt);
-
-    // If user tries to overwrite a file, ask if it's OK
-    gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(native.get()), TRUE);
-    // Offer a suggestion for the filename if filename absent
-    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(native.get()),
-                                      filename ? filename : (std::string{_("Untitled")}).c_str());
-
-    // Wait until user responds to dialog
-    res = gtk_native_dialog_run(GTK_NATIVE_DIALOG(native.get()));
-
-    // Return the filename chosen to lua
-    if (res == GTK_RESPONSE_ACCEPT) {
-        char* filename = static_cast<char*>(gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(native.get())));
-
-        lua_pushlstring(L, filename, strlen(filename));
-        g_free(static_cast<gchar*>(filename));
-        args_returned = 1;
-    }
-
-    return args_returned;
-}
-
-/**
  * Create a 'Save As' dialog and once the user has chosen the filepath of the location to save
  * calls the specified callback function to which it passes the filepath or the empty string, if the
  * operation was cancelled.
@@ -307,64 +261,6 @@ static int applib_fileDialogSave(lua_State* L) {
 
 
 /**
- * THIS FUNCTION IS DEPRECATED AND WILL BE REMOVED SOON. Use applib_fileDialogOpen() instead.
- *
- * @deprecated
- * Create a 'Open File' native dialog and return as a string
- * the filepath the user chose to open.
- *
- * @param types string[] array of the different allowed extensions e.g. {'\*.bmp', '\*.png'}
- * @returns string path of the selected location
- *
- * Examples:
- *   path = app.getFilePath({})
- *   path = app.getFilePath({'*.bmp', '*.png'})
- */
-static int applib_getFilePath(lua_State* L) {
-    xoj::util::GObjectSPtr<GtkFileChooserNative> native(
-            gtk_file_chooser_native_new(_("Open file"), nullptr, GTK_FILE_CHOOSER_ACTION_OPEN, nullptr, nullptr),
-            xoj::util::adopt);
-    gint res;
-    int args_returned = 0;  // change to 1 if user chooses file
-    char* filename;
-
-    // Get vector of supported formats from Lua stack
-    std::vector<std::string> formats;
-    // stack now contains: -1 => table
-    lua_pushnil(L);
-    // stack now contains: -1 => nil; -2 => table
-    while (lua_next(L, -2)) {
-        // stack now contains: -1 => value; -2 => key; -3 => table
-        const char* value = lua_tostring(L, -1);
-        formats.push_back(value);
-        lua_pop(L, 1);
-        // stack now contains: -1 => key; -2 => table
-    }
-    // stack now contains: -1 => table
-    lua_pop(L, 1);  // Stack is now the same as it was on entry to this function
-    if (formats.size() > 0) {
-        GtkFileFilter* filterSupported = gtk_file_filter_new();
-        gtk_file_filter_set_name(filterSupported, _("Supported files"));
-        for (std::string format: formats) {
-            gtk_file_filter_add_pattern(filterSupported, format.c_str());
-        }
-        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(native.get()), filterSupported);
-    }
-
-    // Wait until user responds to dialog
-    res = gtk_native_dialog_run(GTK_NATIVE_DIALOG(native.get()));
-    // Return the filename chosen to lua
-    if (res == GTK_RESPONSE_ACCEPT) {
-        filename = static_cast<char*>(gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(native.get())));
-        lua_pushlstring(L, filename, strlen(filename));
-        g_free(static_cast<gchar*>(filename));
-        args_returned = 1;
-    }
-    // Destroy the dialog and free memory
-    return args_returned;
-}
-
-/**
  * Create an 'Open File' dialog and when the user has chosen a filepath
  * call a callback function whose sole argument is the filepath.
  *
@@ -406,39 +302,6 @@ static int applib_fileDialogOpen(lua_State* L) {
     return 0;
 }
 
-
-/**
- * THIS FUNCTION IS DEPRECATED AND WILL BE REMOVED SOON. Use applib_openDialog() instead.
- *
- * @deprecated
- * Example: local result = app.msgbox("Test123", {[1] = "Yes", [2] = "No"})
- * Pops up a message box with two buttons "Yes" and "No" and returns 1 for yes, 2 for no
- */
-static int applib_msgbox(lua_State* L) {
-    const char* msg = luaL_checkstring(L, 1);
-
-    // discard any extra arguments passed in
-    lua_settop(L, 2);
-    luaL_checktype(L, 2, LUA_TTABLE);
-
-    lua_pushnil(L);  // initial key for table traversal with `next`
-
-    std::vector<XojMsgBox::Button> buttons;
-
-    while (lua_next(L, 2) != 0) {
-        int index = static_cast<int>(lua_tointeger(L, -2));
-        const char* buttonText = luaL_checkstring(L, -1);
-        lua_pop(L, 1);
-
-        buttons.emplace_back(buttonText, index);
-    }
-
-    Plugin* plugin = Plugin::getPluginFromLua(L);
-
-    int result = XojMsgBox::askPluginQuestion(plugin->getName(), msg, buttons);
-    lua_pushinteger(L, result);
-    return 1;
-}
 
 /**
  * Open a dialog with arbitrary text and buttons (with callbacks)
@@ -603,7 +466,7 @@ GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
             if (!lua_isinteger(L, idx)) {
                 luaL_error(L, "Expected: int32, provided: %s", luaTypeName);
             }
-            return g_variant_new_int32(lua_tointeger(L, idx));
+            return g_variant_new_int32(static_cast<gint32>(lua_tointeger(L, idx)));
         case 't':  // Expecting uint64
             if (!lua_isinteger(L, idx)) {
                 luaL_error(L, "Expected: uint64, provided: %s", luaTypeName);
@@ -613,7 +476,7 @@ GVariant* lua_to_gvariant(lua_State* L, int idx, const GVariantType* typeHint) {
             if (!lua_isinteger(L, idx)) {
                 luaL_error(L, "Expected: uint32, provided: %s", luaTypeName);
             }
-            return g_variant_new_uint32(as_unsigned(lua_tointeger(L, idx)));
+            return g_variant_new_uint32(static_cast<guint32>(as_unsigned(lua_tointeger(L, idx))));
         case 'd':  // Expecting double
             if (!lua_isnumber(L, idx)) {
                 luaL_error(L, "Expected double, provided: %s", luaTypeName);
@@ -852,7 +715,17 @@ static int applib_sidebarAction(lua_State* L) {
     }
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Control* control = plugin->getControl();
+    // getSelectedTab() is the only API currently available to plugins for this; suppress the
+    // warning at this specific, known usage rather than change the plugin-facing behavior.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     size_t tab = control->getSidebar()->getSelectedTab();
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
     if (tab == 0) {
         return luaL_error(L, "Currently selected sidebar tab does not have any actions");
@@ -883,7 +756,14 @@ static int applib_sidebarAction(lua_State* L) {
 static int applib_getSidebarPageNo(lua_State* L) {
     Plugin* plugin = Plugin::getPluginFromLua(L);
     Sidebar* sidebar = plugin->getControl()->getSidebar();
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     lua_pushinteger(L, as_signed(sidebar->getSelectedTab()) + 1);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     return 1;
 }
 
@@ -916,11 +796,19 @@ static int applib_setSidebarPageNo(lua_State* L) {
         lua_pushfstring(L, "Invalid pageNo (%d) provided!", page);
         return 2;
     }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     if (as_unsigned(page) > sidebar->getNumberOfTabs()) {
         lua_pushnil(L);
         lua_pushfstring(L, "Invalid pageNo (%d >= %d) provided!", page, sidebar->getNumberOfTabs());
         return 2;
     }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
     sidebar->setSelectedTab(as_unsigned(page) - 1);
     return 0;
@@ -1039,6 +927,15 @@ static void addStrokeHelper(lua_State* L, std::unique_ptr<Stroke> stroke) {
     const char* tool;
     std::string allowUndoRedoAction;
 
+    // Collaboration author (optional). Read before the positional getfields
+    // below, so their fixed -5..-1 stack offsets stay valid.
+    std::string authorId;
+    lua_getfield(L, -1, "author");
+    if (lua_isstring(L, -1)) {
+        authorId = lua_tostring(L, -1);
+    }
+    lua_pop(L, 1);
+
     // Get attributes.
     lua_getfield(L, -1, "tool");
     lua_getfield(L, -2, "width");
@@ -1118,6 +1015,8 @@ static void addStrokeHelper(lua_State* L, std::unique_ptr<Stroke> stroke) {
     } else {
         stroke->setLineStyle(StrokeStyle::parseStyle(lineStyle.data()));
     }
+
+    stroke->setAuthor(std::move(authorId));
 
     // stack cleanup is needed as this is a helper function
     lua_pop(L, 5);  // Finally done with all that Lua data.
@@ -1902,6 +1801,9 @@ static int applib_getStrokes(lua_State* L) {
 
         lua_pushlightuserdata(L, const_cast<void*>(static_cast<const void*>(s)));
         lua_setfield(L, -2, "ref");
+
+        lua_pushstring(L, s->getAuthor().c_str());
+        lua_setfield(L, -2, "author");  // collaboration authorship
 
         if (layer.has_value()) {
             lua_pushinteger(L, as_signed(layer.value()));
@@ -2892,6 +2794,23 @@ static int applib_setCurrentLayerName(lua_State* L) {
 }
 
 /**
+ * Sets the collaboration author id stamped on strokes drawn locally from now on.
+ * Pass an empty string to stop tagging.
+ *
+ * @param author string
+ *
+ * Example: app.setLocalAuthor("xopp-1a2b3c4d")
+ */
+static int applib_setLocalAuthor(lua_State* L) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    Control* control = plugin->getControl();
+
+    control->setCollabAuthor(luaL_optstring(L, 1, ""));
+
+    return 0;
+}
+
+/**
  * Sets background name.
  *
  * @param name string
@@ -3874,15 +3793,47 @@ static int applib_setFont(lua_State* L) {
     return 0;
 }
 
+/**
+ * app.addTimerCallback(ms, fnc_name)
+ *
+ * Registers a GLib timeout that calls the named Lua function every `ms` milliseconds.
+ * The function is called with no arguments. Returns the GLib source ID (use
+ * g_source_remove to cancel it from C, or simply return false from the callback
+ * to auto-cancel — but note: Lua callbacks always return nothing, so the timer
+ * repeats indefinitely until the plugin is unloaded).
+ *
+ * Example:  app.addTimerCallback(500, "pollIncoming")
+ */
+static int applib_addTimerCallback(lua_State* L) {
+    int ms = static_cast<int>(luaL_checkinteger(L, 1));
+    const char* fnc = luaL_checkstring(L, 2);
+
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+
+    struct Ctx {
+        Plugin* plugin;
+        std::string fnc;
+    };
+    auto* ctx = new Ctx{plugin, fnc};
+
+    guint id = g_timeout_add(static_cast<guint>(ms),
+        [](gpointer data) -> gboolean {
+            auto* c = static_cast<Ctx*>(data);
+            c->plugin->callFunctionIfDefined(c->fnc, "");
+            return G_SOURCE_CONTINUE;
+        }, ctx);
+
+    lua_pushinteger(L, static_cast<lua_Integer>(id));
+    return 1;
+}
+
 static const luaL_Reg applib[] = {
-        {"msgbox", applib_msgbox},  // Todo(gtk4) remove this deprecated function
         {"openDialog", applib_openDialog},
         {"getActionState", applib_getActionState},
         {"changeActionState", applib_changeActionState},
         {"activateAction", applib_activateAction},
         {"getPageLabel", applib_getPageLabel},
         {"glib_rename", applib_glib_rename},
-        {"saveAs", applib_saveAs},  // Todo(gtk4) remove this deprecated function
         {"fileDialogSave", applib_fileDialogSave},
         {"registerUi", applib_registerUi},
         {"uiAction", applib_uiAction},            // Todo(gtk4) remove this deprecated function
@@ -3906,6 +3857,7 @@ static const luaL_Reg applib[] = {
         {"setCurrentLayer", applib_setCurrentLayer},
         {"setLayerVisibility", applib_setLayerVisibility},
         {"setCurrentLayerName", applib_setCurrentLayerName},
+        {"setLocalAuthor", applib_setLocalAuthor},
         {"setBackgroundName", applib_setBackgroundName},
         {"getDisplayDpi", applib_getDisplayDpi},
         {"getZoom", applib_getZoom},
@@ -3917,7 +3869,6 @@ static const luaL_Reg applib[] = {
         {"addTexts", applib_addTexts},
         {"addToSelection", applib_addToSelection},
         {"clearSelection", applib_clearSelection},
-        {"getFilePath", applib_getFilePath},  // Todo(gtk4) remove this deprecated function
         {"fileDialogOpen", applib_fileDialogOpen},
         {"refreshPage", applib_refreshPage},
         {"getStrokes", applib_getStrokes},
@@ -3929,6 +3880,7 @@ static const luaL_Reg applib[] = {
         {"getFonts", applib_getFonts},
         {"getFont", applib_getFont},
         {"setFont", applib_setFont},
+        {"addTimerCallback", applib_addTimerCallback},
         // Placeholder
         // {"MSG_BT_OK", nullptr},
         {nullptr, nullptr}};

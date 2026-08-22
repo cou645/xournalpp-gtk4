@@ -5,13 +5,16 @@
 #include <type_traits>  // for __underlying_type_im...
 
 #include <gdk/gdk.h>      // for GdkRGBA, GdkRectangle
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <glib-object.h>  // for G_CALLBACK, g_signal...
 
 #include "control/AudioController.h"             // for AudioController
 #include "control/Control.h"                     // for Control
+#include "control/actions/ActionDatabase.h"      // for ActionDatabase
 #include "control/settings/Settings.h"           // for Settings, SElement
 #include "control/settings/SettingsEnums.h"      // for STYLUS_CURSOR_ARROW
 #include "control/tools/StrokeStabilizerEnum.h"  // for AveragingMethod, Pre...
+#include "enums/Action.enum.h"                   // for Action::OBJECT_ALIGNMENT_SNAPPING
 #include "gui/CreatePreviewImage.h"              // for createPreviewImage
 #include "gui/MainWindow.h"                      // for MainWindow
 #include "gui/XournalView.h"                     // for XournalView
@@ -86,6 +89,21 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
     g_signal_connect_swapped(
             builder.get("cbAutosave"), "toggled",
             G_CALLBACK(+[](SettingsDialog* self) { self->enableWithCheckbox("cbAutosave", "boxAutosave"); }), this);
+
+    // Patch 11.10: greys out the whole rest of the snapping tab (both remaining top-level frames -
+    // GTK propagates "sensitive" to all their descendants automatically) whenever the master toggle
+    // is unchecked.
+    g_signal_connect_swapped(builder.get("cbObjectAlignmentSnapping"), "toggled",
+                             G_CALLBACK(+[](SettingsDialog* self) {
+                                 self->enableWithCheckbox("cbObjectAlignmentSnapping", "snapingFunctionalitiesFrame");
+                                 self->enableWithCheckbox("cbObjectAlignmentSnapping", "snapingSettingsFrame");
+                             }),
+                             this);
+
+    g_signal_connect_swapped(builder.get("cbGraduationAssist"), "toggled", G_CALLBACK(+[](SettingsDialog* self) {
+                                 self->enableWithCheckbox("cbGraduationAssist", "cbGraduationOrientation");
+                             }),
+                             this);
 
     g_signal_connect_swapped(builder.get("cbIgnoreFirstStylusEvents"), "toggled", G_CALLBACK(+[](SettingsDialog* self) {
                                  self->enableWithCheckbox("cbIgnoreFirstStylusEvents", "spNumIgnoredStylusEvents");
@@ -186,7 +204,25 @@ SettingsDialog::SettingsDialog(GladeSearchpath* gladeSearchPath, Settings* setti
                                  gtk_window_close(self->window.get());
                              }),
                              this);
+    // GTK4 makes GtkWidget::has-default read-only in Builder XML ("Stop setting ::has-default and
+    // ::has-focus in .ui files" - migration guide); set it imperatively instead.
+    gtk_window_set_default_widget(window.get(), builder.get("btOk"));
     g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (settings.glade used it to bind Escape to
+    // btCancel's "activate"); bind the same Escape-closes-the-dialog behavior via a key controller
+    // instead.
+    GtkEventController* escCtrl = gtk_event_controller_key_new();
+    gtk_widget_add_controller(GTK_WIDGET(window.get()), escCtrl);
+    g_signal_connect_swapped(
+            escCtrl, "key-pressed",
+            G_CALLBACK(+[](GtkWindow* win, guint keyval, guint, GdkModifierType) -> gboolean {
+                if (keyval == GDK_KEY_Escape) {
+                    gtk_window_close(win);
+                    return true;
+                }
+                return false;
+            }),
+            window.get());
 
     g_signal_connect(builder.get("cbUseSpacesAsTab"), "toggled",
                      G_CALLBACK(+[](GtkCheckButton* checkBox, SettingsDialog* self) {
@@ -243,6 +279,27 @@ void SettingsDialog::loadSlider(const char* name, double value) {
 auto SettingsDialog::getSlider(const char* name) -> double {
     GtkRange* range = GTK_RANGE(builder.get(name));
     return gtk_range_get_value(range);
+}
+
+void SettingsDialog::loadDoubleEntry(const char* name, double value) {
+    GtkEntry* entry = GTK_ENTRY(builder.get(name));
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%g", value);
+    gtk_editable_set_text(GTK_EDITABLE(entry), buf);
+}
+
+auto SettingsDialog::getDoubleEntry(const char* name) -> std::optional<double> {
+    GtkEntry* entry = GTK_ENTRY(builder.get(name));
+    const gchar* text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    if (text == nullptr || *text == '\0') {
+        return std::nullopt;
+    }
+    char* end = nullptr;
+    double value = g_ascii_strtod(text, &end);
+    if (end == text || *end != '\0') {
+        return std::nullopt;
+    }
+    return value;
 }
 
 /**
@@ -332,6 +389,37 @@ void SettingsDialog::showStabilizerPreprocessorOptions(StrokeStabilizer::Preproc
     gtk_widget_set_sensitive(builder.get("cbStabilizerEnableFinalizeStroke"), sensitive);
 }
 
+#ifdef ENABLE_AUDIO
+void SettingsDialog::selectAudioFolder() {
+    // GtkFileChooserButton is removed in GTK4 ("The GtkFileChooserButton widget was removed, due
+    // to its shortcomings [...] You can replace it with a simple GtkButton that shows a
+    // GtkFileChooserNative dialog" - GTK4 migration guide); GtkFileDialog is the current async
+    // equivalent of that native dialog.
+    GtkFileDialog* dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, _("Select Folder"));
+    if (fs::is_directory(this->audioFolder)) {
+        gtk_file_dialog_set_initial_folder(dialog, Util::toGFile(this->audioFolder).get());
+    }
+    gtk_file_dialog_select_folder(
+            dialog, this->window.get(), nullptr,
+            +[](GObject* source, GAsyncResult* result, gpointer userData) {
+                auto* self = static_cast<SettingsDialog*>(userData);
+                GError* error = nullptr;
+                if (GFile* folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), result, &error);
+                    folder != nullptr) {
+                    self->audioFolder = Util::fromGFile(folder);
+                    g_object_unref(folder);
+                    gtk_button_set_label(GTK_BUTTON(self->builder.get("fcAudioPath")),
+                                         char_cast(self->audioFolder.u8string()).data());
+                } else if (error != nullptr) {
+                    g_error_free(error);
+                }
+            },
+            this);
+    g_object_unref(dialog);
+}
+#endif
+
 void SettingsDialog::load() {
     loadCheckbox("cbSettingPresureSensitivity", settings->isPressureSensitivity());
     loadCheckbox("cbEnableZoomGestures", settings->isZoomGesturesEnabled());
@@ -340,6 +428,26 @@ void SettingsDialog::load() {
     loadCheckbox("cbShowScrollbarLeft", settings->isScrollbarOnLeft());
     loadCheckbox("cbAutoloadMostRecent", settings->isAutoloadMostRecent());
     loadCheckbox("cbAutoloadXoj", settings->isAutoloadPdfXoj());
+    // Patch 11.10: master toggle for the whole object alignment snapping system - mirrors the "Edit"
+    // menu's own "Object Alignment Snapping" toggle (same underlying setting).
+    loadCheckbox("cbObjectAlignmentSnapping", settings->isSnapToObjects());
+    loadCheckbox("cbEquidistantAssist", settings->isEquidistantSnappingEnabled());
+    loadCheckbox("cbPageCenteringAssist", settings->isPageCenteringSnappingEnabled());
+    loadCheckbox("cbCoordinateSystemAssist", settings->isCoordinateSystemAssistEnabled());
+    loadCheckbox("cbCircleAssist", settings->isCircleAssistEnabled());
+    loadCheckbox("cbGraduationAssist", settings->isGraduationAssistEnabled());
+    loadCheckbox("cbGraduationOrientation", settings->isGraduationOrientationEnabled());
+    loadCheckbox("cbTableContentCenteringAssist", settings->isTableContentCenteringAssistEnabled());
+    loadCheckbox("cbSplineSnapping", settings->isSplineSnappingEnabled());
+    loadDoubleEntry("entryAlignmentSnapTolerance", settings->getAlignmentSnapTolerancePx());
+    loadDoubleEntry("entryTextYCenterFraction", settings->getTextYCenterFraction());
+    loadDoubleEntry("entryLineCrossSnapTolerance", settings->getLineCrossSnapTolerancePx());
+    loadDoubleEntry("entryLineCrossMinLength", settings->getLineCrossMinLength());
+    loadDoubleEntry("entrySplineAlignmentSnapTolerance", settings->getSplineAlignmentSnapTolerancePx());
+    loadDoubleEntry("entryDiagonalSnapTolerance", settings->getDiagonalSnapTolerancePx());
+    loadDoubleEntry("entryPerpendicularCrossBoostFactor", settings->getPerpendicularCrossBoostFactor());
+    loadDoubleEntry("entryLineEndAnchorToleranceFactor", settings->getLineEndAnchorToleranceFactor());
+    loadDoubleEntry("entrySmallMarkMaxLength", settings->getSmallMarkMaxLength());
     loadCheckbox("cbAutosave", settings->isAutosaveEnabled());
     loadCheckbox("cbAddVerticalSpace", settings->getAddVerticalSpace());
     loadCheckbox("cbAddHorizontalSpace", settings->getAddHorizontalSpace());
@@ -632,6 +740,10 @@ void SettingsDialog::load() {
     disableWithCheckbox("cbUnlimitedScrolling", "cbAddHorizontalSpace");
 
     enableWithCheckbox("cbAutosave", "boxAutosave");
+    // Patch 11.10
+    enableWithCheckbox("cbObjectAlignmentSnapping", "snapingFunctionalitiesFrame");
+    enableWithCheckbox("cbObjectAlignmentSnapping", "snapingSettingsFrame");
+    enableWithCheckbox("cbGraduationAssist", "cbGraduationOrientation");
     enableWithCheckbox("cbIgnoreFirstStylusEvents", "spNumIgnoredStylusEvents");
     enableWithEnabledCheckbox("cbAddVerticalSpace", "spAddVerticalSpaceAbove");
     enableWithEnabledCheckbox("cbAddHorizontalSpace", "spAddHorizontalSpaceRight");
@@ -679,8 +791,13 @@ void SettingsDialog::load() {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(builder.get("spTouchDisableTimeout")), timeoutMs / 1000.0);
 
 #ifdef ENABLE_AUDIO
-    gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(builder.get("fcAudioPath")),
-                                        Util::toGFilename(settings->getAudioFolder()).c_str());
+    this->audioFolder = settings->getAudioFolder();
+    gtk_button_set_label(GTK_BUTTON(builder.get("fcAudioPath")),
+                         char_cast(this->audioFolder.u8string()).data());
+    g_signal_connect_swapped(builder.get("fcAudioPath"), "clicked", G_CALLBACK(+[](SettingsDialog* self) {
+                                 self->selectAudioFolder();
+                             }),
+                             this);
     if (this->control->getAudioController()) {
         this->audioInputDevices = this->control->getAudioController()->getInputDevices();
         gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(builder.get("cbAudioInputDevice")), "", "System default");
@@ -746,6 +863,54 @@ void SettingsDialog::save() {
     settings->setScrollbarOnLeft(getCheckbox("cbShowScrollbarLeft"));
     settings->setAutoloadMostRecent(getCheckbox("cbAutoloadMostRecent"));
     settings->setAutoloadPdfXoj(getCheckbox("cbAutoloadXoj"));
+    // Patch 11.10: CORRECTIF DE COMPILATION - Control::setObjectAlignmentSnapping() is deliberately
+    // protected (grouped with setRotationSnapping()/setGridSnapping(), only meant to be called
+    // through Control's own action-callback mechanism). Rather than widening that encapsulation,
+    // this replicates its exact effect using only Control's public API: updates the setting AND the
+    // "Edit" menu's own checked state (a GAction, tracked separately from the settings value) - the
+    // same two steps setObjectAlignmentSnapping() itself performs (see
+    // ActionProperties<Action::OBJECT_ALIGNMENT_SNAPPING>::callback()).
+    {
+        bool objectAlignmentSnappingEnabled = getCheckbox("cbObjectAlignmentSnapping");
+        settings->setSnapToObjects(objectAlignmentSnappingEnabled);
+        this->control->getActionDatabase()->setActionState(Action::OBJECT_ALIGNMENT_SNAPPING,
+                                                            objectAlignmentSnappingEnabled);
+    }
+    settings->setEquidistantSnappingEnabled(getCheckbox("cbEquidistantAssist"));
+    settings->setPageCenteringSnappingEnabled(getCheckbox("cbPageCenteringAssist"));
+    settings->setCoordinateSystemAssistEnabled(getCheckbox("cbCoordinateSystemAssist"));
+    settings->setCircleAssistEnabled(getCheckbox("cbCircleAssist"));
+    settings->setGraduationAssistEnabled(getCheckbox("cbGraduationAssist"));
+    settings->setGraduationOrientationEnabled(getCheckbox("cbGraduationOrientation"));
+    settings->setTableContentCenteringAssistEnabled(getCheckbox("cbTableContentCenteringAssist"));
+    settings->setSplineSnappingEnabled(getCheckbox("cbSplineSnapping"));
+    if (auto v = getDoubleEntry("entryAlignmentSnapTolerance")) {
+        settings->setAlignmentSnapTolerancePx(*v);
+    }
+    if (auto v = getDoubleEntry("entryTextYCenterFraction")) {
+        settings->setTextYCenterFraction(*v);
+    }
+    if (auto v = getDoubleEntry("entryLineCrossSnapTolerance")) {
+        settings->setLineCrossSnapTolerancePx(*v);
+    }
+    if (auto v = getDoubleEntry("entryLineCrossMinLength")) {
+        settings->setLineCrossMinLength(*v);
+    }
+    if (auto v = getDoubleEntry("entrySplineAlignmentSnapTolerance")) {
+        settings->setSplineAlignmentSnapTolerancePx(*v);
+    }
+    if (auto v = getDoubleEntry("entryDiagonalSnapTolerance")) {
+        settings->setDiagonalSnapTolerancePx(*v);
+    }
+    if (auto v = getDoubleEntry("entryPerpendicularCrossBoostFactor")) {
+        settings->setPerpendicularCrossBoostFactor(*v);
+    }
+    if (auto v = getDoubleEntry("entryLineEndAnchorToleranceFactor")) {
+        settings->setLineEndAnchorToleranceFactor(*v);
+    }
+    if (auto v = getDoubleEntry("entrySmallMarkMaxLength")) {
+        settings->setSmallMarkMaxLength(*v);
+    }
     settings->setAutosaveEnabled(getCheckbox("cbAutosave"));
     settings->setAddVerticalSpace(getCheckbox("cbAddVerticalSpace"));
     settings->setAddHorizontalSpace(getCheckbox("cbAddHorizontalSpace"));
@@ -1050,11 +1215,8 @@ void SettingsDialog::save() {
             static_cast<double>(gtk_spin_button_get_value(GTK_SPIN_BUTTON(builder.get("spStrokeRecognizerMinSize")))));
 
 #ifdef ENABLE_AUDIO
-    auto file = gtk_file_chooser_get_file(GTK_FILE_CHOOSER(builder.get("fcAudioPath")));
-    auto path = Util::fromGFile(file);
-    g_object_unref(file);
-    if (fs::is_directory(path)) {
-        settings->setAudioFolder(path);
+    if (fs::is_directory(this->audioFolder)) {
+        settings->setAudioFolder(this->audioFolder);
     }
 
     size_t selectedInputDeviceIndex =

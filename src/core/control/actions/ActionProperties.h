@@ -182,6 +182,26 @@ struct ActionProperties<Action::PASTE> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->paste(); }
 };
 template <>
+struct ActionProperties<Action::INSERT_CROSS> {
+    static constexpr const char* accelerators[] = {"<Ctrl>K", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertCross(); }
+};
+template <>
+struct ActionProperties<Action::INSERT_TICK_HORIZONTAL> {
+    static constexpr const char* accelerators[] = {"<Ctrl>J", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertTickHorizontal(); }
+};
+template <>
+struct ActionProperties<Action::INSERT_TICK_VERTICAL> {
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>J", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertTickVertical(); }
+};
+template <>
+struct ActionProperties<Action::INSERT_ARROWHEAD> {
+    static constexpr const char* accelerators[] = {"<Ctrl>L", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->insertArrowHead(); }
+};
+template <>
 struct ActionProperties<Action::SEARCH> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->clearSelectionEndText();
@@ -251,6 +271,18 @@ struct ActionProperties<Action::GRID_SNAPPING> {
         g_simple_action_set_state(ga, p);
         bool enable = g_variant_get_boolean(p);
         ctrl->setGridSnapping(enable);
+    }
+};
+
+template <>
+struct ActionProperties<Action::OBJECT_ALIGNMENT_SNAPPING> {
+    using state_type = bool;
+    static constexpr const char* accelerators[] = {"<Ctrl>B", nullptr};
+    static state_type initialState(Control* ctrl) { return ctrl->getSettings()->isSnapToObjects(); }
+    static void callback(GSimpleAction* ga, GVariant* p, Control* ctrl) {
+        g_simple_action_set_state(ga, p);
+        bool enable = g_variant_get_boolean(p);
+        ctrl->setObjectAlignmentSnapping(enable);
     }
 };
 

@@ -70,7 +70,13 @@ auto ToolZoomSlider::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 auto ToolZoomSlider::getToolDisplayName() const -> std::string { return _("Zoom Slider"); }
 
 auto ToolZoomSlider::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name(iconName.c_str(), GTK_ICON_SIZE_SMALL_TOOLBAR);
+#else
+    GtkWidget* img = gtk_image_new_from_icon_name(iconName.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 16);
+    return img;
+#endif
 }
 
 auto ToolZoomSlider::scaleFunction(double x) -> double { return std::log(x - SCALE_LOG_OFFSET); }

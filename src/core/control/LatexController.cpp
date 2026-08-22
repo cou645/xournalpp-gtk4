@@ -11,6 +11,10 @@
 
 #include <glib.h>  // for g_error_free, g_error_ma...
 
+#include <poppler-page.h>  // for poppler_page_get_size
+
+#include "util/raii/GObjectSPtr.h"  // for GObjectSPtr
+
 #include "control/Tool.h"                    // for Tool
 #include "control/ToolEnums.h"               // for TOOL_TEXT
 #include "control/ToolHandler.h"             // for ToolHandler
@@ -185,7 +189,12 @@ void LatexController::triggerImageUpdate(const string& texString) {
     const std::string texContents = LatexGenerator::templateSub(texString, latexTemplate, textColor);
     auto result = generator.asyncRun(texTmpDir, texContents);
     if (auto* err = std::get_if<LatexGenerator::GenError>(&result)) {
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), err->message);
+        // Patch 14: shown inline in the dialog's own status/output area, exactly like an invalid-LaTeX
+        // error, rather than a separate modal popup - which would steal focus from (and potentially
+        // hide) the LaTeX dialog while the user might still be typing.
+        this->isValidTex = false;
+        this->texProcessOutput = err->message;
+        this->updateStatus();
     } else if (auto** proc = std::get_if<GSubprocess*>(&result)) {
         // Render the TeX and capture the process' output.
         updating_cancellable = g_cancellable_new();
@@ -237,10 +246,11 @@ void LatexController::onPdfRenderComplete(GObject* procObj, GAsyncResult* res, L
             g_error_free(err);
             return;
         } else if (!g_error_matches(err, G_SPAWN_EXIT_ERROR, 1)) {
-            // The error was not caused by invalid LaTeX.
-            string message =
+            // The error was not caused by invalid LaTeX. Patch 14: shown inline (overwriting whatever
+            // was captured from stdout above, if anything, since this message is more relevant) rather
+            // than a separate modal popup - see triggerImageUpdate()'s own comment for why.
+            self->texProcessOutput =
                     FS(_F("Latex generation encountered an error: {1} (exit code: {2})") % err->message % err->code);
-            XojMsgBox::showErrorToUser(self->control->getGtkWindow(), message);
         }
 
         self->isValidTex = false;
@@ -308,12 +318,17 @@ auto LatexController::loadRendered(string renderedTex) -> std::unique_ptr<TexIma
     bool loaded = img->loadData(std::move(*contents), &err);
 
     if (err != nullptr) {
-        string message = FS(_F("Could not load LaTeX PDF file: {1}") % err->message);
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), message);
+        // Patch 14: shown inline (and isValidTex is reset to false, since this is a genuine failure
+        // discovered only after compilation itself succeeded) rather than a separate modal popup -
+        // see triggerImageUpdate()'s own comment for why. The caller (onPdfRenderComplete()) calls
+        // updateStatus() shortly after this returns, which will pick up both of these.
+        this->isValidTex = false;
+        this->texProcessOutput = FS(_F("Could not load LaTeX PDF file: {1}") % err->message);
         g_error_free(err);
         return nullptr;
     } else if (!loaded || !img->getPdf()) {
-        XojMsgBox::showErrorToUser(control->getGtkWindow(), FS(_F("Could not load LaTeX PDF file")));
+        this->isValidTex = false;
+        this->texProcessOutput = FS(_F("Could not load LaTeX PDF file"));
         return nullptr;
     }
 
@@ -321,13 +336,24 @@ auto LatexController::loadRendered(string renderedTex) -> std::unique_ptr<TexIma
     img->setY(posy);
     img->setText(std::move(renderedTex));
     if (std::abs(imgheight) > 1024 * std::numeric_limits<double>::epsilon()) {
-        double ratio = img->getElementWidth() / img->getElementHeight();
-        if (ratio == 0) {
+        // img currently holds the *natural* size of the freshly rendered formula (set by
+        // loadData()). Rather than forcing the old box's absolute height onto it (which shrinks
+        // or stretches the new content to fit, e.g. a formula growing from one line to two), we
+        // scale the natural size by how much the user had previously resized the box relative to
+        // its own natural size. This preserves a manual resize (if any) while letting the box
+        // grow/shrink to fit content that naturally became taller or shorter.
+        double naturalWidth = img->getElementWidth();
+        double naturalHeight = img->getElementHeight();
+        if (naturalWidth <= 0 || naturalHeight <= 0) {
             img->setWidth(imgwidth == 0 ? 10 : imgwidth);
+            img->setHeight(imgheight);
         } else {
-            img->setWidth(imgheight * ratio);
+            double scale = (prevNaturalHeight > 1024 * std::numeric_limits<double>::epsilon())
+                                    ? imgheight / prevNaturalHeight
+                                    : imgheight / naturalHeight;
+            img->setWidth(naturalWidth * scale);
+            img->setHeight(naturalHeight * scale);
         }
-        img->setHeight(imgheight);
     }
 
     return img;

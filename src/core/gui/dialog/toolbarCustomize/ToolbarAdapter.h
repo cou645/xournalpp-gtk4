@@ -32,11 +32,22 @@ public:
 private:
     void cleanupToolbars();
     void prepareToolItems();
+#if GTK_MAJOR_VERSION == 3
     void cleanToolItem(GtkToolItem* it);
     void prepareToolItem(GtkToolItem* it);
+#else
+    void cleanToolItem(GtkWidget* it);
+    void prepareToolItem(GtkWidget* it);
+#endif
     void showToolbar();
 
 private:
+    /**
+     * Remove a toolbar item from the tool where it was
+     */
+    void removeFromToolbar(AbstractToolItem* item, const std::string& toolbarName, int id);
+
+#if GTK_MAJOR_VERSION == 3
     /**
      * Drag a Toolitem from toolbar
      */
@@ -47,10 +58,6 @@ private:
      */
     static void toolitemDragEnd(GtkWidget* widget, GdkDragContext* context, void* unused);
 
-    /**
-     * Remove a toolbar item from the tool where it was
-     */
-    void removeFromToolbar(AbstractToolItem* item, const std::string& toolbarName, int id);
     static void toolitemDragDataGet(GtkWidget* widget, GdkDragContext* context, GtkSelectionData* selection_data,
                                     guint info, guint time, ToolbarAdapter* adapter);
 
@@ -73,6 +80,38 @@ private:
      * @return gint position at which drop item should be inserted
      */
     static gint toolbarGetDropIndex(GtkToolbar* toolbar, gint x, gint y, bool horizontal);
+#else
+    // GtkDragSource "prepare": returns this tool item's drag payload (its ToolItemDragDropData*,
+    // via ToolbarDragDropHelper::toolItemGType), read-only.
+    static GdkContentProvider* toolitemDragPrepare(GtkDragSource* source, double x, double y, gpointer unused);
+    // GtkDragSource "drag-begin": sets ToolItemDragCurrentData for the live preview and the drag
+    // icon, then hides the source widget (same visual as GTK3).
+    static void toolitemDragBegin(GtkDragSource* source, GdkDrag* drag, gpointer unused);
+    // GtkDragSource "drag-end": unlike GTK3 (which removed the item eagerly once the receiving
+    // side merely asked for the data), GTK4 tells us here via `deleteData` whether the move
+    // actually completed, so the "remove from this toolbar" side effect moves here.
+    static void toolitemDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData, ToolbarAdapter* adapter);
+
+    /**
+     * A tool item is being dragged over the toolbar
+     */
+    static GdkDragAction toolbarDragMotionCb(GtkDropTarget* target, double x, double y, ToolbarAdapter* adapter);
+    static void toolbarDragLeaveCb(GtkDropTarget* target, ToolbarAdapter* adapter);
+    static gboolean toolbarDragDropCb(GtkDropTarget* target, const GValue* value, double x, double y,
+                                      ToolbarAdapter* adapter);
+
+    /**
+     * @brief Hand-rolled replacement for gtk_toolbar_get_drop_index(), which has no GtkBox
+     * equivalent: walks the box's children and compares (x, y) against each child's bounds.
+     *
+     * @param toolbar the corresponding toolbar (now a GtkBox) for the drop index
+     * @param x coordinate in toolbar coordinate system
+     * @param y coordinate in toolbar coordinate system
+     * @param horizontal denotes whether the toolbar is horizontal
+     * @return gint position at which the drop item should be inserted
+     */
+    static gint toolbarGetDropIndex(GtkWidget* toolbar, gint x, gint y, bool horizontal);
+#endif
 
 private:
     GtkWidget* w;

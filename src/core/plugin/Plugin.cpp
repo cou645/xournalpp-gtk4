@@ -374,6 +374,22 @@ auto Plugin::callFunction(const std::string& fnc, const char* s) -> bool {
     return true;
 }
 
+auto Plugin::callFunctionIfDefined(const std::string& fnc, const char* s) -> bool {
+    lua_getglobal(lua.get(), fnc.c_str());
+    if (lua_type(lua.get(), -1) != LUA_TFUNCTION) {
+        lua_pop(lua.get(), 1);
+        return false;
+    }
+    lua_pushstring(lua.get(), s);
+    if (lua_pcall(lua.get(), 1, 0, 0)) {
+        const char* errMsg = lua_tostring(lua.get(), -1);
+        g_warning("Error in Plugin \"%s\" callback \"%s\": %s", name.c_str(), fnc.c_str(), errMsg);
+        lua_pop(lua.get(), 1);
+        return false;
+    }
+    return true;
+}
+
 auto Plugin::getName() const -> std::string const& { return name; }
 auto Plugin::getDescription() const -> std::string const& { return description; }
 auto Plugin::getAuthor() const -> std::string const& { return author; }

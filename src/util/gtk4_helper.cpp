@@ -2,6 +2,8 @@
 
 #include <gtk/gtk.h>
 
+#if GTK_MAJOR_VERSION == 3
+
 #include "util/Assert.h"
 #include "util/raii/CStringWrapper.h"
 
@@ -56,6 +58,8 @@ int gtk_widget_get_width(GtkWidget* widget) {
 GtkClipboard* gtk_widget_get_clipboard(GtkWidget* widget) {
     return gtk_widget_get_clipboard(widget, GDK_SELECTION_CLIPBOARD);
 }
+
+GtkWidget* gtk_widget_get_root(GtkWidget* widget) { return gtk_widget_get_toplevel(widget); }
 
 /*** GtkDrawingArea ****/
 
@@ -195,3 +199,5 @@ void gtk_editable_set_text(GtkEditable* e, const char* text) {
     xoj_assert(GTK_IS_ENTRY(e));
     return gtk_entry_set_text(GTK_ENTRY(e), text);
 }
+
+#endif  // GTK_MAJOR_VERSION == 3

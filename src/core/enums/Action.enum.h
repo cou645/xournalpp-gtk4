@@ -56,6 +56,7 @@ enum class Action : size_t {
     MOVE_SELECTION_LAYER_DOWN,
     ROTATION_SNAPPING,
     GRID_SNAPPING,
+    OBJECT_ALIGNMENT_SNAPPING,
     PREFERENCES,
 
     // Menu View
@@ -175,6 +176,12 @@ enum class Action : size_t {
 
     // Miscellaneous
     POSITION_HIGHLIGHTING,
+
+    // Floating marks (cross / tick marks), spawn attached to the cursor until the next left click
+    INSERT_CROSS,
+    INSERT_TICK_HORIZONTAL,
+    INSERT_TICK_VERTICAL,
+    INSERT_ARROWHEAD,
 
     // Keep this last value
     ENUMERATOR_COUNT

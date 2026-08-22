@@ -11,7 +11,14 @@
 #include "util/safe_casts.h"            // for round_cast
 
 LinkPopover::LinkPopover(XournalView* view, bool markup): view(view), markup(markup) {
+#if GTK_MAJOR_VERSION == 3
     this->popover = GTK_POPOVER(gtk_popover_new(view->getWidget()));
+#else
+    // GTK4 popovers are real widget-tree children (gtk_widget_set_parent()), not GTK3's floating
+    // window attached via relative_to.
+    this->popover = GTK_POPOVER(gtk_popover_new());
+    gtk_widget_set_parent(GTK_WIDGET(this->popover), view->getWidget());
+#endif
     gtk_popover_set_autohide(this->popover, false);
     GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     this->label = GTK_LABEL(gtk_label_new(""));

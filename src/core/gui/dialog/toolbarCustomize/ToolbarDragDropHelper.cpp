@@ -7,6 +7,7 @@
 
 namespace ToolbarDragDropHelper {
 
+#if GTK_MAJOR_VERSION == 3
 const GdkAtom atomToolItem = gdk_atom_intern_static_string("application/xournal-ToolbarItem");
 const GtkTargetEntry dropTargetEntry = {const_cast<char*>("move-buffer"), GTK_TARGET_SAME_APP, 1};
 
@@ -102,4 +103,30 @@ void dragSourceAddToolbar(GtkWidget* widget) {
     gtk_drag_source_set_target_list(widget, targetList);
     gtk_target_list_unref(targetList);
 }
+#else
+auto addDropTarget(GtkWidget* widget) -> GtkDropTarget* {
+    GtkDropTarget* target = gtk_drop_target_new(toolItemGType, GDK_ACTION_MOVE);
+    gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(target));
+    return target;
+}
+
+auto addDragSource(GtkWidget* widget) -> GtkDragSource* {
+    GtkDragSource* source = gtk_drag_source_new();
+    gtk_drag_source_set_actions(source, GDK_ACTION_MOVE);
+    gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(source));
+    return source;
+}
+
+void setDragIconFromWidget(GtkDragSource* source, GtkWidget* iconWidget) {
+    GdkPaintable* paintable = gtk_widget_paintable_new(iconWidget);
+    gtk_drag_source_set_icon(source, paintable, 0, 0);
+    g_object_unref(paintable);
+}
+
+void setDragIconFromPixbuf(GtkDragSource* source, GdkPixbuf* pixbuf) {
+    GdkTexture* texture = gdk_texture_new_for_pixbuf(pixbuf);
+    gtk_drag_source_set_icon(source, GDK_PAINTABLE(texture), 0, 0);
+    g_object_unref(texture);
+}
+#endif
 }  // namespace ToolbarDragDropHelper

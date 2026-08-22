@@ -34,6 +34,15 @@ void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a);
  */
 std::optional<double> getWidgetDPI(GtkWidget* w);
 
+/**
+ * @brief Activate `target` (e.g. a dialog's Cancel/Close button) whenever `keyval`+`modifiers` is
+ * pressed anywhere in `window`. Replaces GTK3 Builder XML's <accelerator> tag, which GTK4 Builder
+ * no longer parses - every .glade dialog that used it needs this called once from C++ instead.
+ * `modifiers` defaults to no modifier (e.g. for a plain Escape-closes-dialog binding).
+ */
+void addKeyActivatesWidget(GtkWindow* window, GtkWidget* target, guint keyval,
+                           GdkModifierType modifiers = GdkModifierType(0));
+
 #if GTK_MAJOR_VERSION == 3
 /**
  * @brief RadioButton's and GAction don't work as expected in GTK3:

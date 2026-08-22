@@ -302,7 +302,8 @@ void LoadHandler::finalizeLayer() {
 }
 
 void LoadHandler::addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
-                            const LineStyle& lineStyle, fs::path filename, size_t timestamp) {
+                            ArrowKind arrowKind, const LineStyle& lineStyle, fs::path filename, size_t timestamp, bool snappableTip,
+                            bool arrowHeadInverted) {
     xoj_assert(!this->stroke);
     this->stroke = std::make_unique<Stroke>();
 
@@ -311,7 +312,10 @@ void LoadHandler::addStroke(StrokeTool tool, Color color, double width, int fill
     this->stroke->setWidth(width);
     this->stroke->setFill(fill);
     this->stroke->setStrokeCapStyle(capStyle);
+    this->stroke->setArrowKind(arrowKind);
     this->stroke->setLineStyle(lineStyle);
+    this->stroke->setHasSnappableTip(snappableTip);
+    this->stroke->setArrowHeadInverted(arrowHeadInverted);
 
     setAudioAttributes(*this->stroke, std::move(filename), timestamp);
 }
@@ -332,6 +336,12 @@ void LoadHandler::setStrokePoints(std::vector<Point> pointVector, bool hasPressu
         fixNullPressureValues(std::move(pointVector));
     } else {
         this->stroke->setPointVector(std::move(pointVector));
+    }
+}
+
+void LoadHandler::setStrokeAuthor(std::string author) {
+    if (this->stroke) {
+        this->stroke->setAuthor(std::move(author));
     }
 }
 

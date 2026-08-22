@@ -140,40 +140,6 @@ void XojMsgBox::showPluginMessage(const std::string& pluginName, const std::stri
     showMarkupMessageToUser(nullptr, header, msg, error ? GTK_MESSAGE_ERROR : GTK_MESSAGE_INFO);
 }
 
-auto XojMsgBox::askPluginQuestion(const std::string& pluginName, const std::string& msg,
-                                  const std::vector<Button>& buttons, bool error) -> int {
-    /*
-     * Todo(gtk4): Remove this function entirely.
-     */
-    std::string header = "<i>Warning: The plugin interface function msgbox() is deprecated and will soon be removed. "
-                         "Please adapt your plugin to use the function openDialog() instead</i>\n\n";
-    header += (error ? std::string("<b>Error in </b>") : "") + std::string("Xournal++ Plugin «") + pluginName + "»";
-
-    GtkWidget* dialog = gtk_message_dialog_new_with_markup(defaultWindow, GTK_DIALOG_MODAL,
-                                                           error ? GTK_MESSAGE_ERROR : GTK_MESSAGE_QUESTION,
-                                                           GTK_BUTTONS_NONE, nullptr);
-
-    gtk_message_dialog_set_markup(GTK_MESSAGE_DIALOG(dialog), header.c_str());
-
-    if (defaultWindow != nullptr) {
-        gtk_window_set_transient_for(GTK_WINDOW(dialog), defaultWindow);
-    }
-
-    GValue val = G_VALUE_INIT;
-    g_value_init(&val, G_TYPE_STRING);
-    g_value_set_string(&val, msg.c_str());
-    g_object_set_property(G_OBJECT(dialog), "secondary-text", &val);
-    g_value_unset(&val);
-
-    for (auto& b: buttons) {
-        gtk_dialog_add_button(GTK_DIALOG(dialog), b.label.c_str(), b.response);
-    }
-
-    int res = gtk_dialog_run(GTK_DIALOG(dialog));
-    gtk_widget_destroy(dialog);
-    return res;
-}
-
 void XojMsgBox::replaceFileQuestion(GtkWindow* win, fs::path file,
                                     xoj::util::move_only_function<void(const fs::path&)> writeTofile) {
     if (!fs::exists(file)) {
@@ -209,6 +175,7 @@ void XojMsgBox::openURL(GtkWindow* win, const char* url) {
     // Instead, we use the native API.
     ShellExecute(nullptr, "open", url, nullptr, nullptr, SW_SHOW);
 #else
+#if GTK_MAJOR_VERSION == 3
     GError* error = nullptr;
     gtk_show_uri_on_window(win, url, gtk_get_current_event_time(), &error);
 
@@ -218,5 +185,29 @@ void XojMsgBox::openURL(GtkWindow* win, const char* url) {
 
         g_error_free(error);
     }
+#else
+    // gtk_show_uri_on_window() is removed in GTK4; GtkUriLauncher is the async replacement.
+    struct LaunchData {
+        GtkWindow* win;
+        std::string url;
+    };
+    auto* data = new LaunchData{win, url};
+    GtkUriLauncher* launcher = gtk_uri_launcher_new(url);
+    gtk_uri_launcher_launch(
+            launcher, win, nullptr,
+            +[](GObject* source, GAsyncResult* result, gpointer userData) {
+                auto* data = static_cast<LaunchData*>(userData);
+                GError* error = nullptr;
+                gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error);
+                if (error) {
+                    std::string msg = FS(_F("Unable to open the link: {1}\n{2}") % data->url % error->message);
+                    XojMsgBox::showErrorToUser(data->win, msg);
+                    g_error_free(error);
+                }
+                delete data;
+            },
+            data);
+    g_object_unref(launcher);
+#endif
 #endif
 }

@@ -372,6 +372,9 @@ InsertionOrder EditSelectionContents::makeMoveEffective(const xoj::util::Rectang
         }
         if (scale) {
             e->scale(bounds.x, bounds.y, fx, fy, 0, this->restoreLineWidth);
+            if (auto* stroke = dynamic_cast<Stroke*>(e.get())) {
+                stroke->regenerateArrowHeadIfApplicable();
+            }
         }
         if (rotate) {
             e->rotate(snappedBounds.x + this->lastSnappedBounds.width / 2,

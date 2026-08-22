@@ -141,7 +141,7 @@ endif()
 
 set(pkg-module-spec "")
 list(APPEND pkg-module-spec "glib-2.0 >= 2.32.0")
-list(APPEND pkg-module-spec "gtk+-3.0 >= 3.18.9")
+list(APPEND pkg-module-spec "gtk4")
 list(APPEND pkg-module-spec "poppler-glib >= 0.41.0")
 if (APPLE)
   list(APPEND pkg-module-spec "poppler-cpp >= 0.41.0")
@@ -149,7 +149,7 @@ endif (APPLE)
 list(APPEND pkg-module-spec "gthread-2.0 >= 2.4.0")
 list(APPEND pkg-module-spec "libxml-2.0 >= 2.0.0")
 list(APPEND pkg-module-spec "libzip >= 1.0.1")
-list(APPEND pkg-module-spec "librsvg-2.0 >= 2.46")
+list(APPEND pkg-module-spec "librsvg-2.0 >= 2.40")
 
 # Profiling
 option (ENABLE_PROFILING "Link with gperftools" OFF)
@@ -200,7 +200,7 @@ endif ()
 
 option(ENABLE_GTK_SOURCEVIEW "Enable syntax highlighting in TeX editor" ON)
 if (ENABLE_GTK_SOURCEVIEW)
-    pkg_check_modules(GtkSourceView REQUIRED IMPORTED_TARGET "gtksourceview-4 >= 4.0.0")
+    pkg_check_modules(GtkSourceView REQUIRED IMPORTED_TARGET "gtksourceview-5")
     message(STATUS "Enable GtkSourceView TeX syntax highlighting")
 else ()
     message(STATUS "Disable GtkSourceView TeX syntax highlighting")
@@ -276,7 +276,7 @@ target_link_libraries(external_modules INTERFACE
 
 target_compile_definitions(external_modules INTERFACE
         GLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_40
-        GDK_VERSION_MIN_REQUIRED=GDK_VERSION_3_18
+        GDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_0
         $<$<TARGET_EXISTS:X11::X11>:X11_ENABLED>
         )
 target_link_options(external_modules INTERFACE

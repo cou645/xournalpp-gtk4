@@ -1,8 +1,10 @@
 #include "AboutDialog.h"
 
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <gtk/gtk.h>
 
 #include "gui/Builder.h"
+#include "util/GtkUtil.h"            // for addKeyActivatesWidget
 #include "util/PlaceholderString.h"  // for PlaceholderString
 #include "util/gtk4_helper.h"        // for gtk_box_append
 #include "util/i18n.h"               // for _
@@ -63,6 +65,9 @@ static GtkWindow* constructWindow(GladeSearchpath* gladeSearchPath) {
                    gtk_link_button_new_with_label(LICENCE_LINK, _("GNU GPLv2 or later")));
 
     g_signal_connect_swapped(GTK_BUTTON(builder.get("closebutton")), "clicked", G_CALLBACK(gtk_window_close), window);
+    // GTK4 Builder XML drops the <accelerator> tag (about.glade used it to bind Escape to
+    // closebutton's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(window, builder.get("closebutton"), GDK_KEY_Escape);
 
 #if GTK_MAJOR_VERSION == 3
     // Widgets are visible by default in gtk4

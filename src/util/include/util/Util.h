@@ -60,6 +60,10 @@ bool isFlatpakInstallation();
  */
 template <typename Fun>
 void execInUiThread(Fun&& callback, gint priority = G_PRIORITY_DEFAULT_IDLE) {
+    // gdk_threads_add_idle_full() is removed in GTK4 (the gdk_threads_* locking model it wrapped
+    // g_idle_add_full() with no longer exists/is unneeded) - plain g_idle_add_full() is the direct
+    // replacement, identical signature otherwise.
+#if GTK_MAJOR_VERSION == 3
     if constexpr (std::is_function_v<Fun>) {
         gdk_threads_add_idle_full(priority, std::forward<Fun>(callback), nullptr, nullptr);
     } else {
@@ -70,6 +74,18 @@ void execInUiThread(Fun&& callback, gint priority = G_PRIORITY_DEFAULT_IDLE) {
         };
         gdk_threads_add_idle_full(priority, fn, new auto(std::forward<Fun>(callback)), &xoj::util::destroy_cb<Fun>);
     }
+#else
+    if constexpr (std::is_function_v<Fun>) {
+        g_idle_add_full(priority, std::forward<Fun>(callback), nullptr, nullptr);
+    } else {
+        constexpr auto fn = +[](gpointer functor) -> int {
+            auto fun = static_cast<Fun*>(functor);
+            (*fun)();
+            return G_SOURCE_REMOVE;
+        };
+        g_idle_add_full(priority, fn, new auto(std::forward<Fun>(callback)), &xoj::util::destroy_cb<Fun>);
+    }
+#endif
 }
 
 gboolean paintBackgroundWhite(GtkWidget* widget, cairo_t* cr, void* unused);

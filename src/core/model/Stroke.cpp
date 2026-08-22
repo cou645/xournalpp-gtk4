@@ -94,9 +94,14 @@ void Stroke::applyStyleFrom(const Stroke* other) {
     setFill(other->getFill());
     setStrokeCapStyle(other->getStrokeCapStyle());
     setLineStyle(other->getLineStyle());
+    setAuthor(other->getAuthor());
 
     cloneAudioData(other);
 }
+
+auto Stroke::getAuthor() const -> const std::string& { return this->author; }
+
+void Stroke::setAuthor(std::string author) { this->author = std::move(author); }
 
 auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
     auto s = std::make_unique<Stroke>();
@@ -108,6 +113,8 @@ auto Stroke::cloneStroke() const -> std::unique_ptr<Stroke> {
     s->Element::height = this->Element::height;
     s->snappedBounds = this->snappedBounds;
     s->sizeCalculated = this->sizeCalculated;
+    s->snappableTip = this->snappableTip;
+    s->arrowHeadInverted = this->arrowHeadInverted;
     return s;
 }
 
@@ -179,6 +186,10 @@ void Stroke::serialize(ObjectOutputStream& out) const {
 
     out.writeInt(this->capStyle);
 
+    out.writeInt(this->snappableTip ? 1 : 0);
+
+    out.writeInt(this->arrowHeadInverted ? 1 : 0);
+
     out.writeData(this->points.data(), this->points.size(), sizeof(Point));
 
     this->lineStyle.serialize(out);
@@ -198,6 +209,10 @@ void Stroke::readSerialized(ObjectInputStream& in) {
     this->fill = in.readInt();
 
     this->capStyle = static_cast<StrokeCapStyle::Value>(in.readInt());
+
+    this->snappableTip = in.readInt() != 0;
+
+    this->arrowHeadInverted = in.readInt() != 0;
 
     in.readData(this->points);
     this->lineStyle.readSerialized(in);
@@ -318,6 +333,90 @@ void Stroke::freeUnusedPointItems() { this->points = {begin(this->points), end(t
 void Stroke::setToolType(StrokeTool type) { this->toolType = type; }
 
 auto Stroke::getToolType() const -> StrokeTool { return this->toolType; }
+
+void Stroke::setArrowKind(ArrowKind kind) {
+    this->arrowKind = kind;
+    // setPointVector() may have already cached snappedBounds directly from the full point-list range
+    // (see setPointVectorInternal()), before this arrowKind is known - invalidate that cache so the
+    // next access recomputes it through calcSize(), which now knows to exclude the arrowhead.
+    this->sizeCalculated = false;
+}
+
+auto Stroke::getArrowKind() const -> ArrowKind { return this->arrowKind; }
+
+auto Stroke::computeArrowShape(Point start, Point end, double thickness, ArrowKind kind) -> std::vector<Point> {
+    const double lineLength = std::hypot(end.x - start.x, end.y - start.y);
+    const double slimness = lineLength / thickness;
+
+    // We've now computed the line points for the arrow
+    // so we just have to build the head:
+    // arrowDist is the distance between the line's and the arrow's tips
+    // delta is the angle between each arrow leg and the line
+
+    // an appropriate opening angle 2*delta is Pi/3 radians for an arrow shape
+    double delta = M_PI / 6.0;
+    // We use different slimness regimes for proper sizing:
+    const double THICK1 = 7, THICK3 = 1.6;
+    const double LENGTH2 = 0.4, LENGTH4 = (kind == ArrowKind::DOUBLE ? 0.5 : 0.8);
+    // set up the size of the arrow head to be THICK1 x the thickness of the line
+    double arrowDist = thickness * THICK1;
+    // but not too large compared to the line length
+    if (slimness >= THICK1 / LENGTH2) {
+        // arrow head is not too long compared to the line length (regime 1)
+    } else if (slimness >= THICK3 / LENGTH2) {
+        // arrow head is not too short compared to the thickness (regime 2)
+        arrowDist = lineLength * LENGTH2;
+    } else if (slimness >= THICK3 / LENGTH4) {
+        // arrow head is not too thick compared to the line length (regime 3)
+        arrowDist = thickness * THICK3;
+        // help visibility by widening the angle
+        delta = (1 + (slimness - THICK3 / LENGTH2) / (THICK3 / LENGTH4 - THICK3 / LENGTH2)) * M_PI / 6.0;
+        // which allows to shorten the tips and keep the horizonzal distance
+        arrowDist *= sin(M_PI / 6.0) / sin(delta);
+    } else {
+        // shrinking down gracefully (regime 4)
+        arrowDist = lineLength * LENGTH4;
+        delta = M_PI / 3.0;
+        arrowDist *= sin(M_PI / 6.0) / sin(M_PI / 3.0);
+    }
+
+    const double angle = atan2(end.y - start.y, end.x - start.x);
+
+    std::vector<Point> shape;
+    shape.reserve(kind == ArrowKind::DOUBLE ? 10 : 6);
+
+    shape.emplace_back(start);
+
+    if (kind == ArrowKind::DOUBLE) {
+        shape.emplace_back(start.x + arrowDist * cos(angle + delta), start.y + arrowDist * sin(angle + delta));
+        shape.emplace_back(start);
+        shape.emplace_back(start.x + arrowDist * cos(angle - delta), start.y + arrowDist * sin(angle - delta));
+        shape.emplace_back(start);
+    }
+
+    shape.emplace_back(end);
+    shape.emplace_back(end.x - arrowDist * cos(angle + delta), end.y - arrowDist * sin(angle + delta));
+    shape.emplace_back(end);
+    shape.emplace_back(end.x - arrowDist * cos(angle - delta), end.y - arrowDist * sin(angle - delta));
+    shape.emplace_back(end);
+
+    return shape;
+}
+
+void Stroke::regenerateArrowHeadIfApplicable() {
+    if (this->arrowKind == ArrowKind::NONE) {
+        return;
+    }
+    const size_t expectedCount = (this->arrowKind == ArrowKind::DOUBLE) ? 10 : 6;
+    if (this->points.size() != expectedCount) {
+        // The point layout doesn't match what computeArrowShape() produces (e.g. the stroke was
+        // hand-edited since being drawn, or points were erased) - leave it alone rather than guess.
+        return;
+    }
+    const Point start = this->points.front();
+    const Point end = this->points[this->arrowKind == ArrowKind::DOUBLE ? 5 : 1];
+    this->setPointVector(computeArrowShape(start, end, this->width, this->arrowKind));
+}
 
 void Stroke::setLineStyle(const LineStyle& style) { this->lineStyle = style; }
 
@@ -853,7 +952,24 @@ void Stroke::calcSize() const {
     Element::y = minY;
     Element::width = maxX - minX;
     Element::height = maxY - minY;
-    Element::snappedBounds = Rectangle<double>(minSnapX, minSnapY, maxSnapX - minSnapX, maxSnapY - minSnapY);
+
+    // The alignment-snapping system treats an arrow exactly like a plain straight line: its snapped
+    // bounds are derived only from the true shaft endpoints (the first and last point - see
+    // ArrowHandler::createShape(), which always starts with the shaft's start point and ends with its
+    // tip, regardless of single/double-ended or how many decorative arrowhead "wing" points lie in
+    // between), ignoring the wings entirely. The *visual* bounds above are unaffected and still cover
+    // the whole arrowhead, e.g. for selection/click-hit-testing.
+    if (this->arrowKind != ArrowKind::NONE && this->points.size() >= 2) {
+        const Point& shaftStart = this->points.front();
+        const Point& shaftEnd = this->points.back();
+        double snapMinX = std::min(shaftStart.x, shaftEnd.x);
+        double snapMinY = std::min(shaftStart.y, shaftEnd.y);
+        double snapMaxX = std::max(shaftStart.x, shaftEnd.x);
+        double snapMaxY = std::max(shaftStart.y, shaftEnd.y);
+        Element::snappedBounds = Rectangle<double>(snapMinX, snapMinY, snapMaxX - snapMinX, snapMaxY - snapMinY);
+    } else {
+        Element::snappedBounds = Rectangle<double>(minSnapX, minSnapY, maxSnapX - minSnapX, maxSnapY - minSnapY);
+    }
 }
 
 auto Stroke::getErasable() const -> ErasableStroke* { return this->erasable; }
@@ -863,6 +979,14 @@ void Stroke::setErasable(ErasableStroke* erasable) { this->erasable = erasable; 
 auto Stroke::getStrokeCapStyle() const -> StrokeCapStyle { return this->capStyle; }
 
 void Stroke::setStrokeCapStyle(const StrokeCapStyle capStyle) { this->capStyle = capStyle; }
+
+auto Stroke::hasSnappableTip() const -> bool { return this->snappableTip; }
+
+void Stroke::setHasSnappableTip(bool value) { this->snappableTip = value; }
+
+auto Stroke::isArrowHeadInverted() const -> bool { return this->arrowHeadInverted; }
+
+void Stroke::setArrowHeadInverted(bool value) { this->arrowHeadInverted = value; }
 
 void Stroke::debugPrint() const {
     g_message("%s", FC(FORMAT_STR("Stroke {1} / hasPressure() = {2}") % (int64_t)this % this->hasPressure()));

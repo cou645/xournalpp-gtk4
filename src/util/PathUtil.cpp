@@ -339,6 +339,24 @@ auto Util::getConfigSubfolder(const fs::path& subfolder) -> fs::path {
     return Util::ensureFolderExists(p);
 }
 
+auto Util::getOrCreateLatexCompletionFile() -> fs::path {
+    Util::ensureFolderExists(Util::getConfigFolder());
+    auto completionFile = Util::getConfigFolder() / "LaTeX_completion.txt";
+    if (!fs::exists(completionFile)) {
+        std::ofstream ofs(completionFile);
+        if (ofs.is_open()) {
+            ofs << "# LaTeX_completion.txt - one full LaTeX term per line.\n";
+            ofs << "# Use the bullet character (\xe2\x80\xa2) to mark a placeholder the cursor can jump to\n";
+            ofs << "# once the term has been inserted. Lines not starting with a backslash (like this one)\n";
+            ofs << "# are ignored, so feel free to leave yourself comments.\n";
+            ofs << "#\n";
+            ofs << "# Example - typing \\df would offer this term below the cursor:\n";
+            ofs << "\\dfrac{\xe2\x80\xa2}{\xe2\x80\xa2}\n";
+        }
+    }
+    return completionFile;
+}
+
 auto Util::getCacheSubfolder(const fs::path& subfolder) -> fs::path {
     auto p = GFilename(g_get_user_cache_dir()).toPath().value_or(fs::path());
     p /= CONFIG_FOLDER_NAME;

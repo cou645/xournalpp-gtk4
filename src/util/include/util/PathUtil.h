@@ -147,6 +147,14 @@ auto system_single_byte_filename(const fs::path& path) -> std::string;
  */
 [[maybe_unused]] [[nodiscard]] fs::path getConfigFolder();
 [[maybe_unused]] [[nodiscard]] fs::path getConfigSubfolder(const fs::path& subfolder = "");
+
+/**
+ * Patch 13.8: returns the path to <config folder>/LaTeX_completion.txt, creating it (with a short
+ * explanatory header and an example term) first if it doesn't exist yet - shared between
+ * IntEdLatexDialog (which reads the terms) and LatexSettingsPanel (whose "Open dictionary" button
+ * opens this same file with the system's default application).
+ */
+[[maybe_unused]] fs::path getOrCreateLatexCompletionFile();
 [[maybe_unused]] [[nodiscard]] fs::path getCacheSubfolder(const fs::path& subfolder = "");
 [[maybe_unused]] [[nodiscard]] fs::path getDataSubfolder(const fs::path& subfolder = "");
 [[maybe_unused]] [[nodiscard]] fs::path getStateSubfolder(const fs::path& subfolder = "");

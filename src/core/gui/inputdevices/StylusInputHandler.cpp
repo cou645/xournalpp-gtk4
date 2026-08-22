@@ -105,6 +105,23 @@ auto StylusInputHandler::handleImpl(InputEvent const& event) -> bool {
         this->actionLeaveWindow(event);
     }
 
+    // Trigger end of action when the tool leaves proximity/sensing range.
+    // Some devices/drivers don't reliably send BUTTON_RELEASE_EVENT on tip
+    // lift (confirmed via raw libinput capture on this hardware: pressure
+    // can just silently stay at the last reported value with no release
+    // ever firing), which left `stroke` open in StrokeHandler - a
+    // subsequent lift-move-touch-elsewhere sequence would then draw a
+    // spurious line joining the two, since the "new" press just overwrites
+    // the still-open stroke instead of the (never-received) release
+    // properly finalizing it first. PROXIMITY_OUT_EVENT is unconditional -
+    // unlike actionLeaveWindow()/LEAVE_EVENT it isn't skipped when
+    // "draw outside window" is enabled, since leaving proximity means the
+    // tool is no longer being sensed at all, not just that the cursor
+    // crossed the widget's screen-space edge while still in contact.
+    if (event.type == PROXIMITY_OUT_EVENT && this->inputRunning) {
+        this->actionEnd(event);
+    }
+
     // Trigger end of action if pen tip leaves screen or mouse button is released
     if (event.type == BUTTON_RELEASE_EVENT) {
         if (event.button == 1 || this->inputContext->getSettings()->getInputSystemTPCButtonEnabled()) {

@@ -62,7 +62,9 @@ public:
     virtual PreviewRenderType getRenderType() const = 0;
 
 private:
+#if GTK_MAJOR_VERSION == 3
     static gboolean drawCallback(GtkWidget* widget, cairo_t* cr, SidebarPreviewBaseEntry* preview);
+#endif
 
 protected:
     virtual void mouseButtonPressCallback() = 0;

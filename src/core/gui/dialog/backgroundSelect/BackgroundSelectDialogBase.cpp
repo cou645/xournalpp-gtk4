@@ -4,9 +4,11 @@
 #include <utility>    // for move
 
 #include <gdk/gdk.h>      // for GDK_EXPOSURE_MASK
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
 #include "gui/Builder.h"
+#include "util/GtkUtil.h"  // for addKeyActivatesWidget
 #include "util/Util.h"  // for paintBackgroundWhite
 #include "util/gtk4_helper.h"
 #include "util/safe_casts.h"  // for round_cast
@@ -44,6 +46,9 @@ BackgroundSelectDialogBase::BackgroundSelectDialogBase(GladeSearchpath* gladeSea
     gtk_widget_set_sensitive(this->okButton, false);
 
     g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (backgroundSelection.glade used it to bind
+    // Escape to btCancel's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(this->window.get(), builder.get("btCancel"), GDK_KEY_Escape);
 
     g_signal_connect(this->container, "realize", G_CALLBACK(+[](GtkWidget*, gpointer self) {
                          static_cast<BackgroundSelectDialogBase*>(self)->layout();

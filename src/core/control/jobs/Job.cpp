@@ -49,7 +49,12 @@ void Job::callAfterRun() {
     }
 
     this->ref();
+#if GDK_MAJOR_VERSION == 3
     this->afterRunId = gdk_threads_add_idle(xoj::util::wrap_for_once_v<Job::callAfterCallback>, this);
+#else
+    // gdk_threads_add_idle() wrapped the GDK global lock, removed along with it in GTK4.
+    this->afterRunId = g_idle_add(xoj::util::wrap_for_once_v<Job::callAfterCallback>, this);
+#endif
 }
 
 void Job::afterRun() {}

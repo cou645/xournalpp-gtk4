@@ -12,12 +12,27 @@
 
 #include "Control.h"
 
+// GTK4 changes gtk_recent_info_get_modified() from returning a plain time_t to returning a
+// GDateTime* (borrowed - "the returned data is owned by the instance", so must NOT be unreffed);
+// normalize both to a signed unix timestamp for comparison.
+#if GTK_MAJOR_VERSION == 3
+inline auto getModifiedTime(GtkRecentInfo& info) -> time_t { return gtk_recent_info_get_modified(&info); }
+#else
+inline auto getModifiedTime(GtkRecentInfo& info) -> gint64 {
+    GDateTime* dt = gtk_recent_info_get_modified(&info);
+    if (!dt) {
+        return -1;
+    }
+    return g_date_time_to_unix(dt);
+}
+#endif
+
 template <template <class> class Comp>
 inline auto compareGtkRecentInfo(GtkRecentInfo const& a, GtkRecentInfo const& b) -> bool {
     auto deconstify = [](auto&& ref) { return const_cast<GtkRecentInfo*>(&ref); };  // NOLINT
-    auto a_time = gtk_recent_info_get_modified(deconstify(a));                      // actually const
-    auto b_time = gtk_recent_info_get_modified(deconstify(b));
-    return Comp<time_t>{}(a_time, b_time);
+    auto a_time = getModifiedTime(*deconstify(a));                                  // actually const
+    auto b_time = getModifiedTime(*deconstify(b));
+    return Comp<decltype(a_time)>{}(a_time, b_time);
 }
 
 inline auto operator<(GtkRecentInfo const& a, GtkRecentInfo const& b) -> bool {
@@ -106,8 +121,8 @@ auto RecentManager::getMostRecent() -> GtkRecentInfoSPtr {
     }
     GtkRecentInfo* mostRecent = nullptr;
     for (auto& recent: GListView<GtkRecentInfo>(recent_items)) {
-        auto time = gtk_recent_info_get_modified(&recent);
-        if (as_signed(time) < 0) {
+        auto time = getModifiedTime(recent);
+        if (time < 0) {
             continue;
         }
         if (getFileType(recent) != XOURNAL_FILE_TYPE) {

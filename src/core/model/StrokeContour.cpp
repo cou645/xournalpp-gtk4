@@ -1,5 +1,6 @@
 #include "StrokeContour.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numeric>
 
@@ -49,7 +50,13 @@ static inline void drawCoupling(cairo_t* cr, std::vector<ReturnOp>& ops, const P
     if (z1 < p2.z) {
         if (.5 * p2.z < n1  // Optimisation to avoid computing the std::hypot
             || .5 * p2.z <= std::hypot(.5 * z1, n1)) [[likely]] {
-            double angleIn = std::asin(z1 / p2.z);
+            // z1/p2.z should be in [0, 1) here (z1 < p2.z, both non-negative widths), but a
+            // near-zero p2.z (e.g. a near-zero pressure/width sample - seen in practice from a
+            // touchscreen contact that isn't actually pressure-sensitive) can push the ratio out
+            // of asin's domain via floating-point division, producing NaN that later crashes
+            // cairo_arc (NaN angles fail its angle_max >= angle_min assertion). Guard the
+            // division and clamp defensively.
+            double angleIn = std::asin(p2.z > 0.0 ? std::clamp(z1 / p2.z, -1.0, 1.0) : 0.0);
             double a = inMinusPiPiInterval(a1 + angleIn);
             double b = inMinusPiPiInterval(a3 - M_PI_2);
             auto* arcFun =
@@ -69,7 +76,8 @@ static inline void drawCoupling(cairo_t* cr, std::vector<ReturnOp>& ops, const P
     } else {
         if (.5 * z1 < n3  // Optimisation to avoid computing the std::hypot
             || .5 * z1 <= std::hypot(.5 * p2.z, n3)) [[likely]] {
-            double angleOut = std::asin(p2.z / z1);
+            // Same NaN guard as angleIn above, mirrored for the z1 <= p2.z case.
+            double angleOut = std::asin(z1 > 0.0 ? std::clamp(p2.z / z1, -1.0, 1.0) : 0.0);
             double a = inMinusPiPiInterval(a1 + M_PI_2);
             double b = inMinusPiPiInterval(a3 - angleOut);
             auto* arcFun =

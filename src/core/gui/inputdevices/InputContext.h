@@ -44,6 +44,11 @@ private:
     Settings* settings;
 
     gulong signal_id{0};
+#if GTK_MAJOR_VERSION != 3
+    // GTK4 delivers the generic event stream via a GtkEventControllerLegacy instead of a signal
+    // connected directly to the widget; keep it around to disconnect signal_id from the right object.
+    GtkEventController* legacyController = nullptr;
+#endif
     std::unique_ptr<StylusInputHandler> stylusHandler;
     std::unique_ptr<MouseInputHandler> mouseHandler;
     std::unique_ptr<TouchDrawingInputHandler> touchDrawingHandler;

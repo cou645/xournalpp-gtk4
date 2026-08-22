@@ -1547,6 +1547,14 @@ msgstr "Rotation aimantée"
 msgid "Grid Snapping"
 msgstr "Ancrage à la grille"
 
+#: ../ui/mainmenubar.xml:159 ../ui/settings.glade:5766
+msgid "Object Alignment Snapping"
+msgstr "Alignement des objets par ancrage"
+
+#: ../ui/settings.glade:5785
+msgid "Anchoring assistance"
+msgstr "Aide à l'ancrage"
+
 #: ../src/core/gui/toolbarMenubar/ToolMenuHandler.cpp:326
 msgid "Paired pages"
 msgstr "Pages liées"
@@ -2436,6 +2444,7 @@ msgstr "Hauteur"
 
 #: ../ui/exportSettings.glade:53 ../ui/settings.glade:260
 #: ../ui/settings.glade:277 ../ui/settings.glade:3816
+#: ../ui/latexSettings.glade:636
 msgid "None"
 msgstr "Aucune"
 
@@ -2653,6 +2662,43 @@ msgstr "Extension du fichier temporaire"
 #: ../ui/latexSettings.glade:619
 msgid "Automatically confirm on editor exit"
 msgstr "Confirmer automatiquement lorsque l'éditeur est fermé"
+
+#: ../ui/latexSettings.glade:548
+msgid "Enable autocompletion"
+msgstr "Activer le compléteur automatique"
+
+#: ../ui/latexSettings.glade:570
+msgid "Trigger after"
+msgstr "Déclenchement après"
+
+#: ../ui/latexSettings.glade:598
+msgid "letter(s) typed"
+msgstr "lettre(s) tapée(s)"
+
+#: ../ui/latexSettings.glade:623
+msgid "Trailing placeholder after completion:"
+msgstr "Repère ajouté en fin de complétion :"
+
+#: ../ui/latexSettings.glade:658
+msgid "Allow cursor navigation alone to trigger the popup"
+msgstr "Autoriser la simple navigation au curseur à déclencher le popup"
+
+#: ../ui/latexSettings.glade:675
+msgid ""
+"The dictionary can be edited to add your own terms - the higher up a term "
+"appears in the file, the higher its priority during completion."
+msgstr ""
+"Le dictionnaire peut être modifié pour ajouter vos propres termes - plus "
+"un terme apparaît haut dans le fichier, plus sa priorité est élevée lors "
+"de la complétion."
+
+#: ../ui/latexSettings.glade:686
+msgid "Open dictionary"
+msgstr "Ouvrir le dictionnaire"
+
+#: ../ui/latexSettings.glade:704
+msgid "Autocompletion"
+msgstr "Compléteur automatique"
 
 #: ../ui/latexSettings.glade:649
 msgid "External Editor (Expert user only)"

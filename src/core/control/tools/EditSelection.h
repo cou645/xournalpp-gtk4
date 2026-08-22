@@ -14,6 +14,7 @@
 
 #include <array>
 #include <memory>  // for unique_ptr
+#include <optional>
 #include <string>
 #include <utility>  // for pair
 #include <vector>   // for vector
@@ -43,6 +44,7 @@ class EditSelectionContents;
 class DeleteUndoAction;
 class LineStyle;
 class ObjectInputStream;
+class Settings;
 class ObjectOutputStream;
 class XojFont;
 class Document;
@@ -246,6 +248,15 @@ public:
     void moveSelection(double dx, double dy, bool addMoveUndo = false);
 
     /**
+     * Patch 15.6: if this selection is a single Stroke with hasSnappableTip() (an arrowhead mark),
+     * toggles its "inverted" mode (Stroke::setArrowHeadInverted()) and immediately rotates it by 180
+     * degrees (this->rotation += pi) to match. Returns true if applied (there was a single arrowhead
+     * selected), false otherwise (nothing to do - the caller can then let the key press fall through
+     * to whatever it would otherwise do). Public: called from XournalView::onKeyPressEvent() on "R".
+     */
+    bool toggleArrowHeadInvert();
+
+    /**
      * Get the cursor type for the current position (if 0 then the default cursor should be used)
      */
     CursorSelectionType getSelectionTypeForPos(double x, double y, double zoom);
@@ -327,6 +338,31 @@ private:
     void finalizeSelection();
 
     /**
+     * Patch 15.2/15.5: if this selection is a single Stroke with hasSnappableTip() (an arrowhead
+     * mark, see Control::insertArrowHead()), its bounding-box center is a single snappable anchor
+     * point: whenever the selection is moved, that point magnetically snaps to the nearest point
+     * along any other stroke's own path on the source layer (found by projecting the tip onto every
+     * line segment of every other stroke, clamped to the segment, and keeping the closest result
+     * overall), within a fixed pixel tolerance - no guideline is drawn for this, unlike
+     * alignment_snap. Given the proposed (dx, dy) translation, adjusts it in place so the tip lands
+     * exactly on the nearest qualifying point, if one is close enough; otherwise leaves it untouched.
+     *
+     * Patch 15.5: also keeps the arrowhead's own orientation (this->rotation) in sync with the
+     * tangent direction of whichever segment it is currently snapped to, imagining an invisible
+     * vector from the object's center to its own tip:
+     * - Not snapped: orientation resets to "pointing up" (this->rotation = 0, its as-drawn
+     *   orientation).
+     * - Newly snapped (was not snapped on the previous call): of the segment's two possible tangent
+     *   directions (180 degrees apart), the one reached by the shortest counterclockwise rotation
+     *   starting from "up" is used.
+     * - Remains snapped (was already snapped on the previous call, whether to the same point or a
+     *   different one reached by continuing to drag along the stroke(s)): of the two tangent
+     *   directions, the one closest to the arrowhead's current orientation is used instead, so it
+     *   never suddenly flips 180 degrees while being dragged smoothly along a line.
+     */
+    void snapArrowHeadTip(double& dx, double& dy);
+
+    /**
      * Gets the PageView under the cursor
      */
     XojPageView* getPageViewUnderCursor();
@@ -366,6 +402,10 @@ private:  // DATA
     double x{};
     double y{};
     double rotation = 0;
+
+    /// Patch 15.5: tracks whether the arrowhead's single anchor point was snapped to another
+    /// stroke on the PREVIOUS call to snapArrowHeadTip() - see that method's own doc comment.
+    bool arrowHeadWasSnapped = false;
 
     /**
      * Use to translate to rotated selection
@@ -423,6 +463,93 @@ private:  // DATA
      * The source layer (form where the Elements come)
      */
     Layer* sourceLayer{};
+
+    /**
+     * Used to check whether object-alignment snapping ("smart guides") is enabled.
+     */
+    const Settings* settings{};
+
+    /**
+     * A single marker of the "blue grid" feature (see computeBlueGridX/Y() in EditSelection.cpp):
+     * a short segment, parallel to the moving selection's own small line/arrow, at one candidate
+     * position along the big line it is boost-snapped to. `x`/`y` is the marker's center;
+     * `halfLength` is half of the moving object's own length; `isVertical` says whether it should be
+     * drawn as a short vertical segment (moving object is vertical) or horizontal (moving object is
+     * horizontal).
+     */
+    struct BlueGridMarker {
+        double x;
+        double y;
+        double halfLength;
+        bool isVertical;
+    };
+
+    /**
+     * A single active alignment guide line: `coordinate` is the aligned x (for a vertical guide) or
+     * y (for a horizontal guide); `from`/`to` delimit the segment (in the perpendicular axis) that
+     * spans between the moving selection and the element it is aligned with, so the drawn line
+     * visually connects the two. `equidistantGaps`/`equidistantPlacement`, if non-empty, mean this
+     * guide is an equidistant ("equal spacing") match instead: each pair is one gap in the chain to
+     * draw as a double-headed arrow (in primary-axis coordinates), all at `equidistantPlacement` on
+     * the perpendicular axis - see paint().
+     */
+    struct AlignmentGuide {
+        double coordinate;
+        double from;
+        double to;
+        bool isCenter;
+        bool isBoosted;
+        bool isTableCenter = false;
+        bool selfIsCenter = false;
+        bool otherIsCenter = false;
+        bool selfOnFromSide = true;
+        std::vector<std::pair<double, double>> equidistantGaps;
+        double equidistantPlacement = 0;
+        bool isPageCenter = false;
+        bool hasPageMargin = false;
+        double pageMarginX = 0;
+        /// Patch 11.5: true if this guide indicates a boosted crossing point that Graduation assist
+        /// would normally lock onto, but currently can't - because the small lines already on this
+        /// big line (3+, self included) don't form a valid, regular grid (see computeBlueGridX/Y() and
+        /// patch 11.3) - so self can actually be dragged freely along the big line right now, even
+        /// though this guide is shown. Rendered in red instead of the usual blue, to signal this.
+        bool isBoostedButFree = false;
+    };
+
+    /// Vertical guide lines (constant x), set during mouseMove() while dragging, if any. Usually a
+    /// single line, but can hold several simultaneously when multiple anchor points agree on the
+    /// same alignment (e.g. two identically-sized objects whose top, center and bottom all line up
+    /// at once) - see findAlignmentX/Y() in EditSelection.cpp.
+    std::vector<AlignmentGuide> activeGuidesX;
+    /// Horizontal guide lines (constant y), same as activeGuidesX but for the Y axis.
+    std::vector<AlignmentGuide> activeGuidesY;
+
+    /// Active markers for the "blue grid" feature (see computeBlueGridX/Y() in EditSelection.cpp),
+    /// set during mouseMove() while dragging, if any.
+    std::vector<BlueGridMarker> activeBlueGridMarkers;
+
+    /// The "big line" element the moving object is currently boost-snapped to, or nullptr if not
+    /// currently boosted - set during mouseMove(), read by mouseUp() for the "half/double on
+    /// release" feature (see patch 8.6.4) and by paint() to truncate the blue grid markers.
+    const Element* activeBoostedTarget = nullptr;
+    /// True if activeBoostedTarget's crossing is on the X axis (self horizontal, big line vertical),
+    /// false if on Y. Only meaningful when activeBoostedTarget is not nullptr.
+    bool activeBoostedIsXAxis = false;
+    /// Which third of the boosted snap zone the moving line currently sits in: -1 for the "negative"
+    /// side (e.g. above a horizontal big line), 0 for the middle third, +1 for the "positive" side
+    /// (e.g. below it). Only meaningful when activeBoostedTarget is not nullptr.
+    int activeBoostedZone = 0;
+    /// The zone (see activeBoostedZone) self was already in when the current drag started - computed
+    /// once in mouseDown() via computeStartingZone(). Used to shift the whole "blue grid" preview by
+    /// the right amount as the zone changes mid-drag (patch 8.6.4.6).
+    int startingBoostedZone = 0;
+    /// True if self was already boost-snapped to SOME big line at the moment this drag started (see
+    /// startingBoostedZone/computeStartingZone(), patch 8.6.4.6). When false (self is a "fresh" line,
+    /// not previously attached anywhere), Top/Below zone transitions are disabled for this drag - see
+    /// the "fresh line" override in mouseMove() (patch 8.6.6): a fresh line can only settle into
+    /// Middle, unless other same-size/orientation lines are already established on the big line it
+    /// is approaching, in which case it follows their mode instead.
+    bool startingWasBoosted = false;
 
     /**
      * The contents of the selection

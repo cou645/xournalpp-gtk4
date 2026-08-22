@@ -25,7 +25,7 @@ enum PresetViewModeIds {
 };
 
 // view mode attributes
-constexpr auto ATTR_GO_FULLSCREEN = "goFullscren";
+constexpr auto ATTR_GO_FULLSCREEN = "goFullscreen";
 constexpr auto ATTR_SHOW_MENUBAR  = "showMenubar";
 constexpr auto ATTR_SHOW_TOOLBAR  = "showToolbar";
 constexpr auto ATTR_SHOW_SIDEBAR  = "showSidebar";

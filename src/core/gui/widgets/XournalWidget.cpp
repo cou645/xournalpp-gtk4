@@ -33,11 +33,20 @@
  */
 G_DEFINE_TYPE_WITH_CODE(GtkXournal, gtk_xournal, GTK_TYPE_WIDGET, G_IMPLEMENT_INTERFACE(GTK_TYPE_SCROLLABLE, NULL))
 
+#if GTK_MAJOR_VERSION == 3
 static void gtk_xournal_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width);
 static void gtk_xournal_get_preferred_height(GtkWidget* widget, gint* minimal_height, gint* natural_height);
 static void gtk_xournal_size_allocate(GtkWidget* widget, GtkAllocation* allocation);
 static void gtk_xournal_realize(GtkWidget* widget);
 static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean;
+#else
+// No realize override: only toplevels own a GdkSurface in GTK4, so the manual GdkWindow creation
+// gtk_xournal_realize() did under GTK3 is gone entirely, not just replaced.
+static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, int for_size, int* minimum,
+                                int* natural, int* minimum_baseline, int* natural_baseline);
+static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, int baseline);
+static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot);
+#endif
 static void gtk_xournal_dispose(GObject* object);
 
 static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValue* value, GParamSpec* pspec);
@@ -69,12 +78,18 @@ enum { PROP_0, PROP_HADJUSTMENT, PROP_VADJUSTMENT, PROP_HSCROLL_POLICY, PROP_VSC
 static void gtk_xournal_class_init(GtkXournalClass* cptr) {
     auto* widget_class = reinterpret_cast<GtkWidgetClass*>(cptr);
 
+#if GTK_MAJOR_VERSION == 3
     widget_class->realize = gtk_xournal_realize;
     widget_class->get_preferred_width = gtk_xournal_get_preferred_width;
     widget_class->get_preferred_height = gtk_xournal_get_preferred_height;
     widget_class->size_allocate = gtk_xournal_size_allocate;
 
     widget_class->draw = gtk_xournal_draw;
+#else
+    widget_class->measure = gtk_xournal_measure;
+    widget_class->size_allocate = gtk_xournal_size_allocate;
+    widget_class->snapshot = gtk_xournal_snapshot;
+#endif
 
 #ifdef DEBUG_DRAW_WIDGET
     widget_class->queue_draw_region = +[](GtkWidget* w, const cairo_region_t* reg) {
@@ -158,9 +173,18 @@ auto gtk_xournal_get_layout(GtkWidget* widget) -> Layout* {
 static void gtk_xournal_init(GtkXournal* xournal) {
     GtkWidget* widget = GTK_WIDGET(xournal);
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_focus(widget, true);
+#else
+    gtk_widget_set_focusable(widget, true);
+    // These were set in gtk_xournal_realize() under GTK3; GTK4 has no realize override to set them
+    // in (see the comment above the forward declarations), so they move here instead.
+    gtk_widget_set_hexpand(widget, true);
+    gtk_widget_set_vexpand(widget, true);
+#endif
 }
 
+#if GTK_MAJOR_VERSION == 3
 static void gtk_xournal_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width) {
     g_return_if_fail(GTK_IS_XOURNAL(widget));
     GtkXournal* xournal = GTK_XOURNAL(widget);
@@ -226,6 +250,36 @@ static void gtk_xournal_realize(GtkWidget* widget) {
     gtk_widget_set_window(widget, win);
     gtk_widget_register_window(widget, win);
 }
+#else
+static void gtk_xournal_measure(GtkWidget* widget, GtkOrientation orientation, int for_size, int* minimum,
+                                int* natural, int* minimum_baseline, int* natural_baseline) {
+    g_return_if_fail(GTK_IS_XOURNAL(widget));
+    GtkXournal* xournal = GTK_XOURNAL(widget);
+    g_return_if_fail(xournal->layout);
+
+    *minimum_baseline = *natural_baseline = -1;
+    if (orientation == GTK_ORIENTATION_HORIZONTAL) {
+        *minimum = *natural = xournal->layout->getMinimalPixelWidth();
+    } else {
+        *minimum = *natural = xournal->layout->getMinimalPixelHeight();
+    }
+}
+
+/**
+ * This method is called while scrolling or after the XournalWidget size has changed. No window to
+ * move/resize (see the removed gtk_xournal_realize()), and the base class tracks the allocation
+ * itself now, so this only needs to update our own derived state.
+ */
+static void gtk_xournal_size_allocate(GtkWidget* widget, int width, int height, int baseline) {
+    g_return_if_fail(GTK_IS_XOURNAL(widget));
+    GtkXournal* xournal = GTK_XOURNAL(widget);
+
+    gtk_adjustment_set_page_size(xournal->hadjustment, width);
+    gtk_adjustment_set_page_size(xournal->vadjustment, height);
+
+    gtk_xournal_get_layout(widget)->recomputeCenteringPadding(width, height);
+}
+#endif
 
 static void gtk_xournal_draw_shadow(GtkXournal* xournal, cairo_t* cr, int left, int top, int width, int height,
                                     bool selected) {
@@ -253,6 +307,7 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
+#if GTK_MAJOR_VERSION == 3
     Range rg(x1, y1, x2, y2);
     if (!rg.isValid()) {
         return;
@@ -275,8 +330,19 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     int height = ceil_cast<int>(rg.maxY) - minY;
 
     gtk_widget_queue_draw_area(widget, minX, minY, width, height);
+#else
+    // Todo(gtk4): GTK4 has no partial-redraw API analogous to gtk_widget_queue_draw_area() - the
+    // whole widget is invalidated instead. Correctness is unaffected; revisit only if this turns
+    // out to be a real performance concern.
+    (void)x1;
+    (void)y1;
+    (void)x2;
+    (void)y2;
+    gtk_widget_queue_draw(widget);
+#endif
 }
 
+#if GTK_MAJOR_VERSION == 3
 static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     g_return_val_if_fail(widget != nullptr, false);
     g_return_val_if_fail(GTK_IS_XOURNAL(widget), false);
@@ -350,6 +416,72 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
 
     return true;
 }
+#else
+static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
+    g_return_if_fail(GTK_IS_XOURNAL(widget));
+
+    GtkXournal* xournal = GTK_XOURNAL(widget);
+
+    graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(widget)),
+                                                static_cast<float>(gtk_widget_get_height(widget)));
+    cairo_t* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+
+    cairo_translate(cr, -gtk_adjustment_get_value(xournal->hadjustment),
+                    -gtk_adjustment_get_value(xournal->vadjustment));
+
+    Range clip;
+    cairo_clip_extents(cr, &clip.minX, &clip.minY, &clip.maxX, &clip.maxY);
+
+    // Draw background
+    Settings* settings = xournal->view->getControl()->getSettings();
+    Util::cairo_set_source_rgbi(cr, settings->getBackgroundColor());
+    cairo_paint(cr);
+
+    // Add a padding for the shadow of the pages
+    clip.addPadding(10);
+
+    const auto& views = xournal->view->getViewPages();
+    // Store the pages to release the layout mutex ASAP
+    std::vector<std::pair<size_t, xoj::util::Point<int>>> pages;
+    xournal->layout->forEachEntriesIntersectingRange(
+            clip, [&](size_t index, const Range&, xoj::util::Point<int> pos) { pages.emplace_back(index, pos); });
+
+    for (auto [index, pos]: pages) {
+        const auto& pv = views[index];
+        int pw = pv->getDisplayWidth();
+        int ph = pv->getDisplayHeight();
+
+        gtk_xournal_draw_shadow(xournal, cr, pos.x, pos.y, pw, ph, pv->isSelected());
+
+        cairo_save(cr);
+        cairo_translate(cr, pos.x, pos.y);
+
+        pv->paintPage(cr, nullptr);
+        cairo_restore(cr);
+    }
+
+    if (xournal->selection) {
+        cairo_save(cr);
+        double zoom = xournal->view->getZoom();
+
+        auto pos = xournal->selection->getView()->getPixelPosition();
+        cairo_translate(cr, pos.x, pos.y);
+
+        xournal->selection->paint(cr, zoom);
+        cairo_restore(cr);
+    }
+
+    std::optional<Recolor> recolor = settings->getRecolorParameters().recolorizeMainView ?
+                                             std::make_optional(settings->getRecolorParameters().recolor) :
+                                             std::nullopt;
+
+    if (recolor) {
+        recolor->recolorCurrentCairoRegion(cr);
+    }
+
+    cairo_destroy(cr);
+}
+#endif
 
 static void gtk_xournal_dispose(GObject* object) {
     g_return_if_fail(object != nullptr);

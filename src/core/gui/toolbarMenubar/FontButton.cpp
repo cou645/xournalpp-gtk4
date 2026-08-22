@@ -32,13 +32,17 @@ static GtkWidget* makeChild(const char* desc) {
     auto size = serdes_stream<std::stringstream>();
     size << font.getSize();
     gtk_box_append(GTK_BOX(box), gtk_label_new(size.str().c_str()));
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(box);
+#endif
     return box;
 }
 
 auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = gtk_button_new();
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_focus(btn, false);  // todo(gtk4) not necessary anymore
+#endif
     xoj::util::GVariantSPtr font(g_action_get_state(G_ACTION(gAction.get())), xoj::util::adopt);
     const char* desc = g_variant_get_string(font.get(), nullptr);
     gtk_button_set_child(GTK_BUTTON(btn), makeChild(desc));
@@ -53,6 +57,7 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
                             }),
                             btn, GConnectFlags(0));
 
+#if GTK_MAJOR_VERSION == 3
     GtkToolItem* it = gtk_tool_item_new();
     gtk_container_add(GTK_CONTAINER(it), btn);
     /// Makes a proxy item for the toolbar's overflow menu
@@ -69,10 +74,22 @@ auto FontButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     };
     gtk_tool_item_set_proxy_menu_item(it, "", createProxy());
     return xoj::util::WidgetSPtr(GTK_WIDGET(it), xoj::util::adopt);
+#else
+    // No GtkToolbar overflow menu under GTK4 - see ColorToolItem.cpp for the same call.
+    return xoj::util::WidgetSPtr(btn, xoj::util::adopt);
+#endif
 }
 
 auto FontButton::getToolDisplayName() const -> std::string { return _("Font"); }
 
 auto FontButton::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name("font-x-generic", GTK_ICON_SIZE_LARGE_TOOLBAR);
+#else
+    // GTK4 drops the icon-size argument from gtk_image_new_from_icon_name(); 24px matches the old
+    // GTK_ICON_SIZE_LARGE_TOOLBAR (the toolbar icon size used throughout this file's GTK3 path).
+    GtkWidget* img = gtk_image_new_from_icon_name("font-x-generic");
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 24);
+    return img;
+#endif
 }

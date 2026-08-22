@@ -96,8 +96,10 @@ private:
     void addLayer(const std::optional<std::string_view>& name) override;
     void finalizeLayer() override;
     void addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
-                   const LineStyle& lineStyle, fs::path filename, size_t timestamp) override;
+                   ArrowKind arrowKind, const LineStyle& lineStyle, fs::path filename, size_t timestamp,
+                   bool snappableTip = false, bool arrowHeadInverted = false) override;
     void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) override;
+    void setStrokeAuthor(std::string author) override;
     void finalizeStroke() override;
     void addText(std::string font, double size, double x, double y, Color color, fs::path filename,
                  size_t timestamp) override;

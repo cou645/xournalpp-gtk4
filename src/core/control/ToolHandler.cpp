@@ -47,12 +47,13 @@ private:
 
 void ToolHandler::initTools() {
     std::array<double, Tool::toolSizes> thickness;
-    // pen thicknesses = 0.15, 0.3, 0.5, 0.8, 2 mm
-    thickness[TOOL_SIZE_VERY_FINE] = 0.42;
-    thickness[TOOL_SIZE_FINE] = 0.85;
-    thickness[TOOL_SIZE_MEDIUM] = 1.41;
-    thickness[TOOL_SIZE_THICK] = 2.26;
-    thickness[TOOL_SIZE_VERY_THICK] = 5.67;
+    // Widened from the original 0.15/0.3/0.5/0.8/2mm set - those read as barely-visible hairlines
+    // at typical screen zoom levels. New set = 0.3, 0.55, 0.9, 1.4, 2.5 mm.
+    thickness[TOOL_SIZE_VERY_FINE] = 0.85;
+    thickness[TOOL_SIZE_FINE] = 1.56;
+    thickness[TOOL_SIZE_MEDIUM] = 2.55;
+    thickness[TOOL_SIZE_THICK] = 3.97;
+    thickness[TOOL_SIZE_VERY_THICK] = 7.09;
     tools[TOOL_PEN - TOOL_PEN] = std::make_unique<Tool>(
             "pen", TOOL_PEN, Colors::xopp_royalblue,
             TOOL_CAP_COLOR | TOOL_CAP_SIZE | TOOL_CAP_RULER | TOOL_CAP_RECTANGLE | TOOL_CAP_ELLIPSE | TOOL_CAP_ARROW |

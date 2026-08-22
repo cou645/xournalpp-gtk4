@@ -74,7 +74,13 @@ void PluginPlaceholderLabel::setText(std::string text) {
 auto PluginPlaceholderLabel::getToolDisplayName() const -> std::string { return this->t->description; }
 
 auto PluginPlaceholderLabel::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name("dialog-information", GTK_ICON_SIZE_LARGE_TOOLBAR);
+#else
+    GtkWidget* img = gtk_image_new_from_icon_name("dialog-information");
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 24);
+    return img;
+#endif
 }
 
 #endif /* ENABLE_PLUGINS */

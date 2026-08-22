@@ -40,6 +40,30 @@ auto EllipseHandler::createShape(bool isAltDown, bool isShiftDown, bool isContro
         width = (this->modControl) ? std::hypot(width, height) :
                                      std::copysign(std::max(std::abs(width), std::abs(height)), width);
         height = std::copysign(width, height);
+    } else {
+        // Diagonal snap assist: if width and height are already close, snap them to be exactly
+        // equal (a perfect circle's bounding box becomes a square), and show two green guide lines
+        // along the edges nearest the cursor. The cursor can keep moving freely along the diagonal
+        // while snapped, since both dimensions grow/shrink together; if they drift too far apart
+        // again, the snap (and the guide) releases.
+        this->diagonalSnapGuide.reset();
+        // Patch 11.10.2: gated on isSnapToObjects() here (the actual call site) rather than inside
+        // Settings::isCircleAssistEnabled() itself - see that getter's own doc comment for why.
+        bool circleAssistEnabled = control == nullptr || control->getSettings() == nullptr ||
+                                    (control->getSettings()->isSnapToObjects() &&
+                                     control->getSettings()->isCircleAssistEnabled());
+        double diagonalSnapTolerancePx =
+                (control != nullptr && control->getSettings() != nullptr)
+                        ? control->getSettings()->getDiagonalSnapTolerancePx()
+                        : 6.0;  // matches Settings::diagonalSnapTolerancePx's own default, just in case
+        double tolerance = diagonalSnapTolerancePx / this->lastZoom;
+        if (circleAssistEnabled && std::abs(std::abs(width) - std::abs(height)) < tolerance) {
+            double snappedSize = std::max(std::abs(width), std::abs(height));
+            width = std::copysign(snappedSize, width);
+            height = std::copysign(snappedSize, height);
+            this->diagonalSnapGuide =
+                    DiagonalSnapGuide{this->startPoint, Point(this->startPoint.x + width, this->startPoint.y + height)};
+        }
     }
 
     double radiusX = 0;

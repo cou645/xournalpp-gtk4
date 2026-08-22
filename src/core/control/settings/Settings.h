@@ -334,6 +334,133 @@ public:
     double getSnapGridSize() const;
     void setSnapGridSize(double gridSize);
 
+    bool isSnapToObjects() const;
+    void setSnapToObjects(bool b);
+
+    /// Patch 10.2: gates specifically the equidistant ("equal spacing") tier of the object alignment
+    /// snapping system (see findEquidistantX/Y() in EditSelection.cpp), independently of the other
+    /// tiers (ordinary, boosted, page-center, table-center, blue grid...). Only takes effect while
+    /// isSnapToObjects() is also true - this is a finer-grained toggle nested under the master one,
+    /// not a replacement for it.
+    bool isEquidistantSnappingEnabled() const;
+    void setEquidistantSnappingEnabled(bool b);
+
+    /// Patch 10.3: gates specifically the page-centering tier of the object alignment snapping
+    /// system (see computePageCenterX() in EditSelection.cpp), independently of the other tiers.
+    /// Only takes effect while isSnapToObjects() is also true.
+    bool isPageCenteringSnappingEnabled() const;
+    void setPageCenteringSnappingEnabled(bool b);
+
+    /// Patch 10.4: gates the line-crossing snap assist during shape drawing (see
+    /// BaseShapeHandler::applyLineCrossingSnap(), patch 8.4). This getter alone is independent of
+    /// isSnapToObjects() (patch 11.10.2) - the call site additionally checks that too, so the
+    /// feature stops working while the master toggle is off without unchecking (or otherwise
+    /// altering) this setting's own stored/displayed value.
+    bool isCoordinateSystemAssistEnabled() const;
+    void setCoordinateSystemAssistEnabled(bool b);
+
+    /// Patch 10.5: gates the "diagonal snap" perfect-circle assist during ellipse drawing (see
+    /// EllipseHandler::createShape(), patch 8.5). This getter alone is independent of
+    /// isSnapToObjects() (patch 11.10.2) - the call site additionally checks that too, so the
+    /// feature stops working while the master toggle is off without unchecking (or otherwise
+    /// altering) this setting's own stored/displayed value.
+    bool isCircleAssistEnabled() const;
+    void setCircleAssistEnabled(bool b);
+
+    /// Patch 10.6A: gates the "graduation" (blue grid) tick markers and forced-snap-to-nearest-tick
+    /// behavior (see computeBlueGridX/Y() in EditSelection.cpp, patch 8.6). Does NOT affect the
+    /// line-end anchors (patch 8.6.5), which always stay active as long as isSnapToObjects() is true.
+    bool isGraduationAssistEnabled() const;
+    void setGraduationAssistEnabled(bool b);
+
+    /// Patch 10.6B: gates the ability to switch between Top/Middle/Below modes by dragging the
+    /// cursor to a different zone (see the "fresh line" zone override in EditSelection.cpp, patch
+    /// 8.6.6, and the raw cursor-based zone computation it builds on). If disabled, line anchoring
+    /// always uses Middle mode, regardless of cursor position during the drag. Nested under
+    /// isGraduationAssistEnabled() in the Preferences UI, but independently gated in code.
+    bool isGraduationOrientationEnabled() const;
+    void setGraduationOrientationEnabled(bool b);
+
+    /// Patch 10.7: gates the "table center" tier (see findTableCenterX/Y() in EditSelection.cpp,
+    /// patch 8.7.0) - centering a Text/TexImage/Image between two same-length parallel lines
+    /// bounding a table column/row. Nested under snapToObjects.
+    bool isTableContentCenteringAssistEnabled() const;
+    void setTableContentCenteringAssistEnabled(bool b);
+
+    /// Patch 10.9: gates the ordinary (green/pink) alignment snap for the spline tool's moving point
+    /// (see SplineHandler::onMotionNotifyEvent(), patch 8.9.0). This getter alone is independent of
+    /// isSnapToObjects() (patch 11.10.2) - the call site additionally checks that too, so the
+    /// feature stops working while the master toggle is off without unchecking (or otherwise
+    /// altering) this setting's own stored/displayed value.
+    bool isSplineSnappingEnabled() const;
+    void setSplineSnappingEnabled(bool b);
+
+    /// Patch 10.10.2: the base tolerance (in screen pixels, independent of zoom) for the ordinary
+    /// (green/pink) alignment snap tier - see ALIGNMENT_SNAP_TOLERANCE_PX's original role in
+    /// EditSelection.cpp. Now user-configurable via Preferences instead of a compile-time constant.
+    double getAlignmentSnapTolerancePx() const;
+    void setAlignmentSnapTolerancePx(double d);
+
+    /// Patch 10.10.2.2: the vertical fraction, within a Text element's own height, used as its
+    /// "center" for the ordinary alignment snap tier's Y-axis matching - see TEXT_Y_CENTER_FRACTION's
+    /// original role in EditSelection.cpp (findAlignmentY() only; horizontal centering always uses the
+    /// true geometric 0.5, unaffected by this). Now user-configurable via Preferences.
+    double getTextYCenterFraction() const;
+    void setTextYCenterFraction(double d);
+
+    /// Patch 10.10.2.3: tolerance (screen pixels) for the line-crossing snap assist during shape
+    /// drawing - see LINE_CROSS_SNAP_TOLERANCE_PX's original role in BaseShapeHandler.cpp (patch 8.4).
+    double getLineCrossSnapTolerancePx() const;
+    void setLineCrossSnapTolerancePx(double d);
+
+    /// Patch 10.10.4 ("Advanced"): minimum length (document points) a drawn line/arrow must already
+    /// have, and a target line on the layer must have, for the coordinate system (line-crossing snap)
+    /// assist to consider them at all - see LINE_CROSS_MIN_LENGTH's original role in
+    /// BaseShapeHandler.cpp (patch 8.4).
+    double getLineCrossMinLength() const;
+    void setLineCrossMinLength(double d);
+
+    /// Patch 10.10.2.4: tolerance (screen pixels) for the spline tool's ordinary (green/pink)
+    /// alignment snap - see SplineHandler.cpp's own ALIGNMENT_SNAP_TOLERANCE_PX (patch 8.9), a
+    /// SEPARATE constant from EditSelection.cpp's own getAlignmentSnapTolerancePx() above, despite
+    /// sharing the same original name - labelled "Spline tool alignment tolerance" in Preferences to
+    /// disambiguate.
+    double getSplineAlignmentSnapTolerancePx() const;
+    void setSplineAlignmentSnapTolerancePx(double d);
+
+    /// Patch 10.10.2.5: tolerance (screen pixels) for the "diagonal snap" perfect-circle assist
+    /// during ellipse drawing - see DIAGONAL_SNAP_TOLERANCE_PX's original role in EllipseHandler.cpp
+    /// (patch 8.5).
+    double getDiagonalSnapTolerancePx() const;
+    void setDiagonalSnapTolerancePx(double d);
+
+    /// Patch 10.10.2.6 ("Advanced"): multiplier applied to the base alignment tolerance for the
+    /// "boosted" (blue) tier's own tolerance and Top/Middle/Below zone radius - see
+    /// PERPENDICULAR_CROSS_BOOST_FACTOR's original role in EditSelection.cpp.
+    double getPerpendicularCrossBoostFactor() const;
+    void setPerpendicularCrossBoostFactor(double d);
+
+    /// Patch 10.10.2.7 ("Advanced"): tolerance factor for snapping a small line to one of the big
+    /// line's own two endpoints - see LINE_END_ANCHOR_TOLERANCE_FACTOR's original role in
+    /// EditSelection.cpp (patch 8.6.5).
+    double getLineEndAnchorToleranceFactor() const;
+    void setLineEndAnchorToleranceFactor(double d);
+
+    /// Patch 10.10.2.8 ("Advanced"): the maximum bounding-box side length (document points) below
+    /// which an element is considered a "small mark" and forced to a single center-only ordinary-tier
+    /// candidate - see SMALL_MARK_MAX_LENGTH's original role in EditSelection.cpp.
+    ///
+    /// Patch 10.10.3: also reused, for plain 2-point lines specifically (ArrowKind::NONE - never
+    /// arrows), by isSmallCrossingBigPerpendicular() as the maximum length a small line can have to
+    /// still qualify for the "boosted" (blue) perpendicular-cross match against a much bigger line -
+    /// merging what used to be the separate PERPENDICULAR_CROSS_MAX_SELF_LENGTH (patch 10.10.2.9),
+    /// since for a line specifically, "small enough to force a center-only ordinary anchor" and
+    /// "short enough to be a graduation mark" were judged to be the same underlying question. For any
+    /// non-line element (including arrows), isSmallMark() ignores this setting entirely and always
+    /// uses a fixed, non-configurable 15.0 instead - see isSmallMark()'s own comment.
+    double getSmallMarkMaxLength() const;
+    void setSmallMarkMaxLength(double d);
+
     double getStrokeRecognizerMinSize() const;
     void setStrokeRecognizerMinSize(double value);
 
@@ -970,6 +1097,122 @@ private:
      * grid snapping enabled by default
      */
     bool snapGrid{};
+
+    /**
+     * object alignment ("smart guides") snapping enabled by default
+     */
+    bool snapToObjects{};
+
+    /**
+     * Patch 10.2: whether the equidistant ("equal spacing") tier of the object alignment snapping
+     * system is enabled. Nested under snapToObjects - see isEquidistantSnappingEnabled() above.
+     */
+    bool equidistantSnappingEnabled{};
+
+    /**
+     * Patch 10.3: whether the page-centering tier of the object alignment snapping system is
+     * enabled. Nested under snapToObjects - see isPageCenteringSnappingEnabled() above.
+     */
+    bool pageCenteringSnappingEnabled{};
+
+    /**
+     * Patch 10.4: whether the line-crossing snap assist during shape drawing is enabled, as
+     * stored/persisted (and displayed in Preferences). Patch 11.10.2: the isSnapToObjects() gate is
+     * applied only at the actual call site (BaseShapeHandler::applyLineCrossingSnap()), never here -
+     * this field, and the getter above, always reflect the user's own raw preference untouched.
+     */
+    bool coordinateSystemAssistEnabled{};
+
+    /**
+     * Patch 10.5: whether the perfect-circle "diagonal snap" assist during ellipse drawing is
+     * enabled, as stored/persisted (and displayed in Preferences). Patch 11.10.2: the
+     * isSnapToObjects() gate is applied only at the actual call site (EllipseHandler::createShape()),
+     * never here - this field, and the getter above, always reflect the user's own raw preference
+     * untouched.
+     */
+    bool circleAssistEnabled{};
+
+    /**
+     * Patch 10.6A: whether the "graduation" (blue grid) tick markers and forced-snap-to-nearest-tick
+     * behavior is enabled. Nested under snapToObjects - see isGraduationAssistEnabled() above.
+     */
+    bool graduationAssistEnabled{};
+
+    /**
+     * Patch 10.6B: whether Top/Middle/Below mode switching by cursor drag position is enabled. Nested
+     * under graduationAssistEnabled in the UI - see isGraduationOrientationEnabled() above.
+     */
+    bool graduationOrientationEnabled{};
+
+    /**
+     * Patch 10.7: whether the "table center" tier is enabled. Nested under snapToObjects - see
+     * isTableContentCenteringAssistEnabled() above.
+     */
+    bool tableContentCenteringAssistEnabled{};
+
+    /**
+     * Patch 10.9: whether the spline tool's ordinary (green/pink) alignment snap is enabled, as
+     * stored/persisted (and displayed in Preferences). Patch 11.10.2: the isSnapToObjects() gate is
+     * applied only at the actual call site (SplineHandler::onMotionNotifyEvent()), never here - this
+     * field, and the getter above, always reflect the user's own raw preference untouched.
+     */
+    bool splineSnappingEnabled{};
+
+    /**
+     * Patch 10.10.2: the base tolerance (screen pixels) for the ordinary alignment snap tier. See
+     * getAlignmentSnapTolerancePx() above.
+     */
+    double alignmentSnapTolerancePx{};
+
+    /**
+     * Patch 10.10.2.2: the vertical center fraction used for a Text element's own alignment matching
+     * (Y-axis only). See getTextYCenterFraction() above.
+     */
+    double textYCenterFraction{};
+
+    /**
+     * Patch 10.10.2.3: tolerance (screen pixels) for the line-crossing snap assist during shape
+     * drawing. See getLineCrossSnapTolerancePx() above.
+     */
+    double lineCrossSnapTolerancePx{};
+
+    /**
+     * Patch 10.10.4: minimum length (document points) for the coordinate system (line-crossing snap)
+     * assist to consider a drawn line/arrow or a target line at all. See getLineCrossMinLength()
+     * above.
+     */
+    double lineCrossMinLength{};
+
+    /**
+     * Patch 10.10.2.4: tolerance (screen pixels) for the spline tool's ordinary alignment snap. See
+     * getSplineAlignmentSnapTolerancePx() above.
+     */
+    double splineAlignmentSnapTolerancePx{};
+
+    /**
+     * Patch 10.10.2.5: tolerance (screen pixels) for the perfect-circle "diagonal snap" assist. See
+     * getDiagonalSnapTolerancePx() above.
+     */
+    double diagonalSnapTolerancePx{};
+
+    /**
+     * Patch 10.10.2.6: multiplier for the "boosted" (blue) tier's tolerance and zone radius. See
+     * getPerpendicularCrossBoostFactor() above.
+     */
+    double perpendicularCrossBoostFactor{};
+
+    /**
+     * Patch 10.10.2.7: tolerance factor for snapping a small line to a big line's own endpoints. See
+     * getLineEndAnchorToleranceFactor() above.
+     */
+    double lineEndAnchorToleranceFactor{};
+
+    /**
+     * Patch 10.10.2.8: the max bounding-box side length for the "small mark" rule. Patch 10.10.3:
+     * also reused for line self-length in the boosted tier, merging what used to be
+     * perpendicularCrossMaxSelfLength (patch 10.10.2.9) - see getSmallMarkMaxLength() above.
+     */
+    double smallMarkMaxLength{};
 
     /**
      * Default name if you save a new document

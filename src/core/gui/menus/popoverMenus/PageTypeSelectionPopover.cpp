@@ -23,6 +23,15 @@
 
 
 namespace {
+// gtk_popover_set_modal() is renamed gtk_popover_set_autohide() in GTK4, with the same meaning.
+void setPopoverModal(GtkPopover* popover, bool modal) {
+#if GTK_MAJOR_VERSION == 3
+    gtk_popover_set_modal(popover, modal);
+#else
+    gtk_popover_set_autohide(popover, modal);
+#endif
+}
+
 static constexpr auto PAGE_TYPES_PER_ROW = 4;
 static constexpr auto G_ACTION_NAMESPACE = "win.";
 static constexpr auto PAGETYPE_SELECTION_ACTION_NAME = "select-page-type-of-new-page";
@@ -338,9 +347,9 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
                     self->controller->changeCurrentPageBackground(self->selectedPT.value());
                 }
                 if (self->selectedPageSize && (!self->selectedPT.has_value() || !self->selectedPT->isSpecial())) {
-                    gtk_popover_set_modal(popover, false);
+                    setPopoverModal(popover, false);
                     self->controller->changeCurrentPageSize(self->selectedPageSize.value());
-                    gtk_popover_set_modal(popover, true);
+                    setPopoverModal(popover, true);
                 }
             })),
             new std::tuple<const PageTypeSelectionPopover*, GtkPopover*>(this, GTK_POPOVER(popover)),
@@ -392,14 +401,14 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
                     self->controller->applyCurrentPageBackgroundToAll();
                 }
 
-                gtk_popover_set_modal(popover, false);
+                setPopoverModal(popover, false);
                 if (self->selectedPageSize) {
                     self->controller->applyPageSizeToAllPages(self->selectedPageSize.value());
                 } else {
                     const PageRef page = self->control->getCurrentPage();
                     self->controller->applyPageSizeToAllPages(PaperSize(page->getWidth(), page->getHeight()));
                 }
-                gtk_popover_set_modal(popover, true);
+                setPopoverModal(popover, true);
             })),
             new std::tuple<const PageTypeSelectionPopover*, GtkPopover*>(this, GTK_POPOVER(popover)),
             xoj::util::closure_notify_cb<std::tuple<const PageTypeSelectionPopover*, GtkPopover*>>, GConnectFlags(0));
@@ -409,7 +418,9 @@ GtkWidget* PageTypeSelectionPopover::createPopover() const {
     gtk_widget_set_margin_bottom(applyToAllPagesButton, 10);
     gtk_box_append(box, applyToAllPagesButton);
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(GTK_WIDGET(box));
+#endif
 
     return popover;
 }

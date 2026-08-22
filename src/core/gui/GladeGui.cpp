@@ -9,6 +9,7 @@
 #include "util/StringUtils.h"        // for char_cast
 #include "util/XojMsgBox.h"          // for XojMsgBox
 #include "util/i18n.h"               // for FS, _F
+#include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 #include "GladeSearchpath.h"  // for GladeSearchpath
 #include "filesystem.h"       // for path
@@ -22,12 +23,21 @@ GladeGui::GladeGui(GladeSearchpath* gladeSearchPath, const std::string& glade, c
     builder.reset(gtk_builder_new(), xoj::util::adopt);
 
     if (!gtk_builder_add_from_file(builder.get(), char_cast(filepath.u8string().c_str()), &error)) {
-        std::string msg = FS(_F("Error loading glade file \"{1}\" (try to load \"{2}\")") % glade %
-                             char_cast(filepath.u8string()));
+        // showErrorAndQuit() renders this string as Pango markup, so any untrusted/arbitrary text
+        // (the GError's own message can contain raw '<'/'>' - e.g. GTK4 quoting an unhandled XML
+        // tag like "<packing>") must be escaped first, or GtkLabel fails to parse it as markup.
+        auto escapedGlade = xoj::util::OwnedCString::assumeOwnership(g_markup_escape_text(glade.c_str(), -1));
+        auto pathU8 = filepath.u8string();
+        auto pathSv = char_cast(pathU8);
+        auto escapedPath = xoj::util::OwnedCString::assumeOwnership(
+                g_markup_escape_text(pathSv.data(), static_cast<gssize>(pathSv.size())));
+        std::string msg =
+                FS(_F("Error loading glade file \"{1}\" (try to load \"{2}\")") % escapedGlade.get() % escapedPath.get());
 
         if (error != nullptr) {
+            auto escapedError = xoj::util::OwnedCString::assumeOwnership(g_markup_escape_text(error->message, -1));
             msg += "\n";
-            msg += error->message;
+            msg += escapedError.get();
             g_error_free(error);
         }
         XojMsgBox::showErrorAndQuit(msg, -1);
@@ -38,7 +48,12 @@ GladeGui::GladeGui(GladeSearchpath* gladeSearchPath, const std::string& glade, c
 
 GladeGui::~GladeGui() {
     if (!gtk_widget_get_parent(window)) {
+        // GladeGui only ever wraps MainWindow's top-level "mainWindow", so `window` is always a GtkWindow here.
+#if GTK_MAJOR_VERSION == 3
         gtk_widget_destroy(window);
+#else
+        gtk_window_destroy(GTK_WINDOW(window));
+#endif
     }
 }
 

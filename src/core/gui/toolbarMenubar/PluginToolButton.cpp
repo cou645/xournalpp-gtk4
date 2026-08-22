@@ -18,9 +18,12 @@ PluginToolButton::~PluginToolButton() = default;
 
 auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = gtk_button_new();
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_focus(btn, false);  // todo(gtk4) not necessary anymore
-
     gtk_button_set_relief(GTK_BUTTON(btn), GTK_RELIEF_NONE);
+#else
+    gtk_widget_add_css_class(btn, "flat");  // GTK_RELIEF_NONE's GTK4 equivalent is a CSS class
+#endif
     gtk_button_set_icon_name(GTK_BUTTON(btn), t->iconName.c_str());
     gtk_widget_set_tooltip_text(btn, t->description.c_str());
 
@@ -30,6 +33,7 @@ auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
                      }),
                      this->t);
 
+#if GTK_MAJOR_VERSION == 3
     GtkToolItem* it = gtk_tool_item_new();
     gtk_container_add(GTK_CONTAINER(it), btn);
 
@@ -52,12 +56,23 @@ auto PluginToolButton::createItem(bool) -> xoj::util::WidgetSPtr {
     gtk_tool_item_set_proxy_menu_item(it, "", createProxy());
 
     return xoj::util::WidgetSPtr(GTK_WIDGET(it), xoj::util::adopt);
+#else
+    // No GtkToolbar overflow menu under GTK4 - see ColorToolItem.cpp for the same call.
+    return xoj::util::WidgetSPtr(btn, xoj::util::adopt);
+#endif
 }
 
 auto PluginToolButton::getToolDisplayName() const -> std::string { return this->t->description; }
 
 auto PluginToolButton::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name(t->iconName.c_str(), GTK_ICON_SIZE_SMALL_TOOLBAR);
+#else
+    // GTK4 drops the icon-size argument; 16px matches the old GTK_ICON_SIZE_SMALL_TOOLBAR.
+    GtkWidget* img = gtk_image_new_from_icon_name(t->iconName.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 16);
+    return img;
+#endif
 }
 
 #endif /* ENABLE_PLUGINS */

@@ -21,6 +21,26 @@
 
 using xoj::util::Rectangle;
 
+#if GTK_MAJOR_VERSION != 3
+namespace {
+// gdk_event_get_position() returns *surface*-relative coordinates, not coordinates relative to
+// any particular widget (GtkEventControllerLegacy/GtkEventControllerScroll hand back the raw
+// event with no widget-relative translation applied) - reproject into `widget`'s own coordinate
+// space, the same way InputEvents.cpp does for canvas input events.
+xoj::util::Point<double> getWidgetRelativePosition(GdkEvent* event, GtkWidget* widget) {
+    double surfaceX = 0.0;
+    double surfaceY = 0.0;
+    gdk_event_get_position(event, &surfaceX, &surfaceY);
+    graphene_point_t surfacePoint{static_cast<float>(surfaceX), static_cast<float>(surfaceY)};
+    graphene_point_t widgetPoint;
+    [[maybe_unused]] gboolean computeOk =
+            gtk_widget_compute_point(GTK_WIDGET(gtk_widget_get_root(widget)), widget, &surfacePoint, &widgetPoint);
+    return {widgetPoint.x, widgetPoint.y};
+}
+}  // namespace
+#endif
+
+#if GTK_MAJOR_VERSION == 3
 auto onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, ZoomControl* zoom) -> bool {
     auto state =
             gdk_event_get_modifier_state(reinterpret_cast<GdkEvent*>(event)) & gtk_accelerator_get_default_mod_mask();
@@ -71,6 +91,54 @@ auto onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomC
     }
     return false;
 }
+#else
+auto onScrolledwindowMainScrollEvent(GtkEventControllerScroll* controller, double dx, double dy, ZoomControl* zoom)
+        -> gboolean {
+    auto* gdkEvent = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+    auto state = gdk_event_get_modifier_state(gdkEvent) & gtk_accelerator_get_default_mod_mask();
+
+    // do not handle e.g. ALT + Scroll (e.g. Compiz use this shortcut for setting transparency...)
+    if (state & ~(GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
+        return true;
+    }
+
+    if (state & GDK_CONTROL_MASK) {
+        auto direction = dy < 0 ? ZOOM_IN : ZOOM_OUT;
+        auto center = getWidgetRelativePosition(gdkEvent, gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
+        zoom->zoomScroll(direction, center);
+        return true;
+    }
+
+    // TODO(unknown): Disabling scroll here is maybe a bit hacky find a better way
+    return zoom->isZoomPresentationMode();
+}
+
+auto onTouchpadPinchEvent(GtkEventControllerLegacy* controller, GdkEvent* event, ZoomControl* zoom) -> gboolean {
+    if (gdk_event_get_event_type(event) == GDK_TOUCHPAD_PINCH && gdk_touchpad_event_get_n_fingers(event) == 2) {
+        switch (gdk_touchpad_event_get_gesture_phase(event)) {
+            case GDK_TOUCHPAD_GESTURE_PHASE_BEGIN: {
+                if (zoom->isZoomFitMode()) {
+                    zoom->setZoomFitMode(false);
+                }
+                auto center = getWidgetRelativePosition(event, gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
+                zoom->startZoomSequence(center);
+                break;
+            }
+            case GDK_TOUCHPAD_GESTURE_PHASE_UPDATE:
+                zoom->zoomSequenceChange(gdk_touchpad_event_get_pinch_scale(event), true);
+                break;
+            case GDK_TOUCHPAD_GESTURE_PHASE_END:
+                zoom->endZoomSequence();
+                break;
+            case GDK_TOUCHPAD_GESTURE_PHASE_CANCEL:
+                zoom->cancelZoomSequence();
+                break;
+        }
+        return true;
+    }
+    return false;
+}
+#endif
 
 auto ZoomControl::withZoomStep(ZoomDirection direction, double zoomStep) const -> double {
     double multiplier = 1.0 + zoomStep;
@@ -214,9 +282,22 @@ void ZoomControl::removeZoomListener(ZoomListener* l) {
 void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalView* v, Control* c) {
     this->control = c;
     this->view = v;
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_add_events(widget, GDK_TOUCHPAD_GESTURE_MASK);
     g_signal_connect(widget, "scroll-event", xoj::util::wrap_for_g_callback_v<onScrolledwindowMainScrollEvent>, this);
     g_signal_connect(widget, "event", xoj::util::wrap_for_g_callback_v<onTouchpadPinchEvent>, this);
+#else
+    auto* scrollCtrl = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+    gtk_widget_add_controller(widget, scrollCtrl);
+    g_signal_connect(scrollCtrl, "scroll", xoj::util::wrap_for_g_callback_v<onScrolledwindowMainScrollEvent>, this);
+
+    // Two-finger touchpad pinch-to-zoom doesn't map onto a dedicated GTK4 gesture cleanly (it isn't
+    // the same as a touchscreen pinch), so it stays on the documented catch-all fallback, same as
+    // InputContext's own generic dispatch.
+    auto* pinchCtrl = gtk_event_controller_legacy_new();
+    gtk_widget_add_controller(widget, pinchCtrl);
+    g_signal_connect(pinchCtrl, "event", xoj::util::wrap_for_g_callback_v<onTouchpadPinchEvent>, this);
+#endif
     g_signal_connect(v->getScrollHandling()->getHorizontal(), "notify::page-size",
                      G_CALLBACK(+[](GObject*, GParamSpec*, gpointer self) {
                          static_cast<ZoomControl*>(self)->updateZoomFitValue();

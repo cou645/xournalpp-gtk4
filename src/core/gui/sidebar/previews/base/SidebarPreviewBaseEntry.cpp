@@ -22,15 +22,34 @@ SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, co
         sidebar(sidebar), page(page), button(gtk_button_new(), xoj::util::adopt) {
 
     updateSize();
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_events(this->button.get(), GDK_EXPOSURE_MASK);
+#endif
 
+#if GTK_MAJOR_VERSION == 3
     g_signal_connect(this->button.get(), "draw", G_CALLBACK(drawCallback), this);
+#else
+    // GtkButton has no "draw"/snapshot override in GTK4 - custom drawing needs a real
+    // GtkDrawingArea child instead (gtk_drawing_area_set_draw_func is shimmed for GTK3 too, but
+    // the surrounding widget-child restructuring is GTK4-only, so this whole block is guarded).
+    GtkWidget* drawingArea = gtk_drawing_area_new();
+    gtk_widget_set_hexpand(drawingArea, true);
+    gtk_widget_set_vexpand(drawingArea, true);
+    gtk_drawing_area_set_draw_func(
+            GTK_DRAWING_AREA(drawingArea),
+            +[](GtkDrawingArea*, cairo_t* cr, int, int, gpointer preview) {
+                static_cast<SidebarPreviewBaseEntry*>(preview)->paint(cr);
+            },
+            this, nullptr);
+    gtk_button_set_child(GTK_BUTTON(this->button.get()), drawingArea);
+#endif
 
     g_signal_connect(this->button.get(), "clicked", G_CALLBACK(+[](GtkButton*, gpointer self) {
                          static_cast<SidebarPreviewBaseEntry*>(self)->mouseButtonPressCallback();
                      }),
                      this);
 
+#if GTK_MAJOR_VERSION == 3
     const auto clickCallback = G_CALLBACK(+[](GtkWidget*, GdkEvent* event, gpointer self) {
         // Open context menu on right mouse click
         if (event->type == GDK_BUTTON_PRESS) {
@@ -44,17 +63,31 @@ SidebarPreviewBaseEntry::SidebarPreviewBaseEntry(SidebarPreviewBase* sidebar, co
         return false;
     });
     g_signal_connect_after(this->button.get(), "button-press-event", clickCallback, this);
+#else
+    GtkGesture* rightClick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rightClick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rightClick, "pressed",
+                     G_CALLBACK(+[](GtkGestureClick*, gint, gdouble x, gdouble y, gpointer self) {
+                         auto* entry = static_cast<SidebarPreviewBaseEntry*>(self);
+                         entry->mouseButtonPressCallback();
+                         entry->sidebar->openPreviewContextMenu(entry->button.get(), x, y);
+                     }),
+                     this);
+    gtk_widget_add_controller(this->button.get(), GTK_EVENT_CONTROLLER(rightClick));
+#endif
 }
 
 SidebarPreviewBaseEntry::~SidebarPreviewBaseEntry() {
     this->sidebar->getControl()->getScheduler()->removeSidebar(this);
 }
 
+#if GTK_MAJOR_VERSION == 3
 auto SidebarPreviewBaseEntry::drawCallback(GtkWidget* widget, cairo_t* cr, SidebarPreviewBaseEntry* preview)
         -> gboolean {
     preview->paint(cr);
     return true;
 }
+#endif
 
 void SidebarPreviewBaseEntry::setSelected(bool selected) {
     if (this->selected == selected) {

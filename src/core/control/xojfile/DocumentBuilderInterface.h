@@ -25,6 +25,7 @@
 class LineStyle;
 class PageType;
 class Point;
+class ArrowKind;
 class StrokeCapStyle;
 class StrokeTool;
 class LinkAlignment;
@@ -48,8 +49,10 @@ public:
     virtual void addLayer(const std::optional<std::string_view>& name) = 0;
     virtual void finalizeLayer() = 0;
     virtual void addStroke(StrokeTool tool, Color color, double width, int fill, StrokeCapStyle capStyle,
-                           const LineStyle& lineStyle, fs::path filename, size_t timestamp) = 0;
+                           ArrowKind arrowKind, const LineStyle& lineStyle, fs::path filename, size_t timestamp,
+                           bool snappableTip = false, bool arrowHeadInverted = false) = 0;
     virtual void setStrokePoints(std::vector<Point> pointVector, bool hasPressure) = 0;
+    virtual void setStrokeAuthor(std::string author) = 0;
     virtual void finalizeStroke() = 0;
     virtual void addText(std::string font, double size, double x, double y, Color color, fs::path filename,
                          size_t timestamp) = 0;

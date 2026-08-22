@@ -87,8 +87,14 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     setSidebarVisible(control->getSettings()->isSidebarVisible());
 
     // Window handler
+#if GTK_MAJOR_VERSION == 3
     g_signal_connect(this->window, "delete-event", xoj::util::wrap_for_g_callback_v<deleteEventCallback>,
                      this->control);
+#else
+    // GTK4 replaces GtkWidget's "delete-event" with GtkWindow's "close-request".
+    g_signal_connect(this->window, "close-request", xoj::util::wrap_for_g_callback_v<closeRequestCallback>,
+                     this->control);
+#endif
 #if GTK_MAJOR_VERSION == 3
     g_signal_connect(this->window, "notify::is-maximized", xoj::util::wrap_for_g_callback_v<windowMaximizedCallback>,
                      this);
@@ -97,6 +103,7 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
                      this);
 #endif
 
+#if GTK_MAJOR_VERSION == 3
     g_signal_connect(
             this->window, "configure-event", G_CALLBACK(+[](GtkWidget* widget, GdkEvent*, gpointer self) -> gboolean {
                 auto win = static_cast<MainWindow*>(self);
@@ -119,6 +126,30 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     };
     g_signal_connect(this->window, "key-press-event", G_CALLBACK(keyPropagate), nullptr);
     g_signal_connect(this->window, "key-release-event", G_CALLBACK(keyPropagate), nullptr);
+#else
+    // GTK4 replaces "configure-event"-based DIY monitor-change detection with a direct signal on
+    // the window's GdkSurface - only available once realized, so connect there.
+    g_signal_connect(this->window, "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer self) {
+                         GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(widget));
+                         g_signal_connect(surface, "enter-monitor",
+                                         G_CALLBACK(+[](GdkSurface*, GdkMonitor* monitor, gpointer self) {
+                                             auto win = static_cast<MainWindow*>(self);
+                                             if (monitor != win->lastMonitor) {
+                                                 win->lastMonitor = monitor;
+                                                 const char* monitorName = gdk_monitor_get_model(monitor);
+                                                 g_debug("Window moved to monitor \"%s\"", monitorName);
+                                                 win->setDPI();
+                                             }
+                                         }),
+                                         self);
+                     }),
+                     this);
+
+    // Todo(gtk4): the GTK3 code above force-propagated every key event to the window's
+    // accelerators even when a child widget had focus. Needs verification once the app can
+    // actually run under GTK4 whether this is still necessary (GTK4 shortcut/action-based
+    // activation may already cover it) and, if so, the GtkEventControllerKey-based replacement.
+#endif
 
     updateScrollbarSidebarPosition();
 
@@ -137,12 +168,20 @@ MainWindow::MainWindow(GladeSearchpath* gladeSearchPath, Control* control, GtkAp
     });
 
     // Drag and Drop
+#if GTK_MAJOR_VERSION == 3
     g_signal_connect(this->window, "drag-data-received", G_CALLBACK(dragDataRecived), this);
 
     gtk_drag_dest_set(this->window, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
     gtk_drag_dest_add_uri_targets(this->window);
     gtk_drag_dest_add_image_targets(this->window);
     gtk_drag_dest_add_text_targets(this->window);
+#else
+    GType acceptedTypes[] = {GDK_TYPE_FILE_LIST, GDK_TYPE_TEXTURE, G_TYPE_STRING};
+    GtkDropTarget* dropTarget = gtk_drop_target_new(G_TYPE_INVALID, GDK_ACTION_COPY);
+    gtk_drop_target_set_gtypes(dropTarget, acceptedTypes, G_N_ELEMENTS(acceptedTypes));
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(dragDataRecived), this);
+    gtk_widget_add_controller(this->window, GTK_EVENT_CONTROLLER(dropTarget));
+#endif
 
     g_signal_connect(gtk_widget_get_settings(this->window), "notify::gtk-theme-name", G_CALLBACK(themeCallback), this);
     g_signal_connect(gtk_widget_get_settings(this->window), "notify::gtk-application-prefer-dark-theme",
@@ -272,18 +311,26 @@ void MainWindow::updateColorscheme() {
             }
         }
 
+#if GTK_MAJOR_VERSION == 3
         for (auto& p: iconLoadOrder) {
             gtk_icon_theme_prepend_search_path(gtk_icon_theme_get_default(), char_cast(p.u8string().c_str()));
         }
+#else
+        // GTK4 dropped prepend_search_path (only an appending add_search_path remains); iterating
+        // in reverse and appending reproduces the same final priority order forward-iterated
+        // prepending gave under GTK3.
+        GtkIconTheme* iconTheme = gtk_icon_theme_get_for_display(gtk_widget_get_display(GTK_WIDGET(this->window)));
+        for (auto it = iconLoadOrder.rbegin(); it != iconLoadOrder.rend(); ++it) {
+            gtk_icon_theme_add_search_path(iconTheme, char_cast(it->u8string().c_str()));
+        }
+#endif
     }
 
-    GtkStyleContext* context = gtk_widget_get_style_context(GTK_WIDGET(this->window));
-
     if (this->darkMode) {
-        gtk_style_context_add_class(context, "darkMode");
+        gtk_widget_add_css_class(GTK_WIDGET(this->window), "darkMode");
         g_object_set(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme", true, nullptr);
     } else {
-        gtk_style_context_remove_class(context, "darkMode");
+        gtk_widget_remove_css_class(GTK_WIDGET(this->window), "darkMode");
         g_object_set(gtk_widget_get_settings(this->window), "gtk-application-prefer-dark-theme", false, nullptr);
         if (props.darkSuffix) {  // The active theme is all dark. Remove the trailing "-dark"
             g_object_set(gtk_widget_get_settings(this->window), "gtk-theme-name", props.rootname.c_str(), nullptr);
@@ -318,7 +365,9 @@ void MainWindow::initXournalWidget() {
     this->xournal = std::make_unique<XournalView>(winXournal, control, scrollHandling.get());
 
     control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(winXournal);
+#endif
 }
 
 void MainWindow::setGtkTouchscreenScrollingForDeviceMapping() {
@@ -346,6 +395,7 @@ auto cancellable_cancel(GCancellable* cancel) -> bool {
     return false;
 }
 
+#if GTK_MAJOR_VERSION == 3
 void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
                                  guint info, guint time, MainWindow* win) {
     GtkWidget* source = gtk_drag_get_source_widget(dragContext);
@@ -417,6 +467,63 @@ void MainWindow::dragDataRecived(GtkWidget* widget, GdkDragContext* dragContext,
 
     gtk_drag_finish(dragContext, false, false, time);
 }
+#else
+gboolean MainWindow::dragDataRecived(GtkDropTarget*, const GValue* value, double, double, MainWindow* win) {
+    if (G_VALUE_HOLDS(value, G_TYPE_STRING)) {
+        win->control->clipboardPasteText(g_value_get_string(value));
+        return true;
+    }
+
+    if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {
+        auto* texture = GDK_TEXTURE(g_value_get_object(value));
+        xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_get_from_texture(texture), xoj::util::adopt);
+        if (pixbuf) {
+            win->control->clipboardPasteImage(pixbuf.get());
+            return true;
+        }
+        return false;
+    }
+
+    if (G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
+        auto* files = static_cast<GSList*>(g_value_get_boxed(value));
+        int i = 0;
+        for (GSList* l = files; l != nullptr && i < 3; l = l->next, i++) {
+            auto* file = G_FILE(l->data);
+
+            GCancellable* cancel = g_cancellable_new();
+            auto cancelTimeout = g_timeout_add(3000, xoj::util::wrap_for_once_v<cancellable_cancel>, cancel);
+
+            GError* err = nullptr;
+            GFileInputStream* in = g_file_read(file, cancel, &err);
+            if (g_cancellable_is_cancelled(cancel)) {
+                g_object_unref(cancel);
+                continue;
+            }
+
+            if (err == nullptr) {
+                xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(
+                        gdk_pixbuf_new_from_stream(G_INPUT_STREAM(in), cancel, nullptr), xoj::util::adopt);
+                if (!g_cancellable_is_cancelled(cancel)) {
+                    g_input_stream_close(G_INPUT_STREAM(in), cancel, nullptr);
+                    if (!g_cancellable_is_cancelled(cancel) && pixbuf) {
+                        win->control->clipboardPasteImage(pixbuf.get());
+                    }
+                }
+            } else {
+                g_error_free(err);
+            }
+
+            if (!g_cancellable_is_cancelled(cancel)) {
+                g_source_remove(cancelTimeout);
+            }
+            g_object_unref(cancel);
+        }
+        return true;
+    }
+
+    return false;
+}
+#endif
 
 auto MainWindow::getControl() const -> Control* { return control; }
 
@@ -449,7 +556,12 @@ void MainWindow::updateScrollbarSidebarPosition() {
     int contentWidth = gtk_widget_get_width(this->boxContainerWidget.get());
 
     bool sidebarRight = control->getSettings()->isSidebarOnRight();
-    if (sidebarRight != (gtk_paned_get_child2(paned) == this->sidebarWidget.get())) {
+#if GTK_MAJOR_VERSION == 3
+    bool sidebarIsEndChild = gtk_paned_get_child2(paned) == this->sidebarWidget.get();
+#else
+    bool sidebarIsEndChild = gtk_paned_get_end_child(paned) == this->sidebarWidget.get();
+#endif
+    if (sidebarRight != sidebarIsEndChild) {
         // switch sidebar and main content
         GtkWidget* sidebar = this->sidebarWidget.get();
         GtkWidget* mainContent = this->sidebarVisible ? this->mainContentWidget.get() : nullptr;
@@ -502,11 +614,21 @@ void MainWindow::updateScrollbarSidebarPosition() {
     }
 }
 
+#if GTK_MAJOR_VERSION == 3
 auto MainWindow::deleteEventCallback(GtkWidget* widget, GdkEvent* event, Control* control) -> bool {
     control->quit();
 
     return true;
 }
+#else
+auto MainWindow::closeRequestCallback(GtkWindow* window, Control* control) -> bool {
+    control->quit();
+
+    // GDK_EVENT_STOP: control->quit() takes care of actually closing the app (after e.g.
+    // prompting to save), so the default close-request handling must not proceed here too.
+    return true;
+}
+#endif
 
 void MainWindow::setSidebarVisible(bool visible) {
     if (!visible && (this->control->getSidebar() != nullptr)) {
@@ -569,6 +691,7 @@ void MainWindow::setSidebarVisible(bool visible) {
  * Invert the position of the paned widget and disconnect from the signal.
  * @param handlerId should be the ID of the signal handler that should be disconnected.
  */
+#if GTK_MAJOR_VERSION == 3
 static void invertPanedPosition(GtkWidget* widget, GtkAllocation* allocation, gulong* handlerId) {
     int newDividerPos = allocation->width - gtk_paned_get_position(GTK_PANED(widget));
     gtk_paned_set_position(GTK_PANED(widget), newDividerPos);
@@ -576,6 +699,19 @@ static void invertPanedPosition(GtkWidget* widget, GtkAllocation* allocation, gu
     // We only need to switch the position once, so disconnect the signal right away.
     g_signal_handler_disconnect(widget, *handlerId);
 }
+#else
+// No generic "size-allocate" signal to observe externally in GTK4 (only the widget-subclass-
+// internal vfunc exists, and we don't own GtkPaned's class to override it) - connected to "map"
+// instead below, which fires once this widget has undergone its first real layout pass, which is
+// what we actually needed to wait for.
+static void invertPanedPosition(GtkWidget* widget, gulong* handlerId) {
+    int newDividerPos = gtk_widget_get_width(widget) - gtk_paned_get_position(GTK_PANED(widget));
+    gtk_paned_set_position(GTK_PANED(widget), newDividerPos);
+
+    // We only need to switch the position once, so disconnect the signal right away.
+    g_signal_handler_disconnect(widget, *handlerId);
+}
+#endif
 
 void MainWindow::updatePanedPosition(int contentWidth) {
     if (!this->control->getSettings()->isSidebarOnRight()) {
@@ -594,10 +730,16 @@ void MainWindow::updatePanedPosition(int contentWidth) {
             gtk_paned_set_position(GTK_PANED(this->panedContainerWidget.get()),
                                    this->control->getSettings()->getSidebarWidth());
             gulong* signal_id = new gulong{};
+#if GTK_MAJOR_VERSION == 3
             *signal_id = g_signal_connect_data(
                     this->panedContainerWidget.get(), "size-allocate",
                     xoj::util::wrap_for_g_callback_v<invertPanedPosition>, signal_id,
                     [](gpointer d, GClosure*) { delete reinterpret_cast<gulong*>(d); }, GConnectFlags(0));
+#else
+            *signal_id = g_signal_connect_data(
+                    this->panedContainerWidget.get(), "map", xoj::util::wrap_for_g_callback_v<invertPanedPosition>,
+                    signal_id, [](gpointer d, GClosure*) { delete reinterpret_cast<gulong*>(d); }, GConnectFlags(0));
+#endif
         }
     }
 }
@@ -607,7 +749,12 @@ void MainWindow::setToolbarVisible(bool visible) {
 
     settings->setToolbarVisible(visible);
     for (auto& w: this->toolbarWidgets) {
-        if (!visible || (gtk_toolbar_get_n_items(GTK_TOOLBAR(w.get())) != 0)) {
+#if GTK_MAJOR_VERSION == 3
+        bool hasItems = gtk_toolbar_get_n_items(GTK_TOOLBAR(w.get())) != 0;
+#else
+        bool hasItems = gtk_widget_get_first_child(w.get()) != nullptr;
+#endif
+        if (!visible || hasItems) {
             gtk_widget_set_visible(w.get(), visible);
         }
     }
@@ -687,7 +834,11 @@ auto MainWindow::getSelectedToolbar() const -> ToolbarData* { return this->selec
 
 auto MainWindow::getToolbarWidgets() const -> const ToolbarWidgetArray& { return toolbarWidgets; }
 
+#if GTK_MAJOR_VERSION == 3
 auto MainWindow::getToolbarName(GtkToolbar* toolbar) const -> const char* {
+#else
+auto MainWindow::getToolbarName(GtkWidget* toolbar) const -> const char* {
+#endif
     for (size_t i = 0; i < TOOLBAR_DEFINITIONS_LEN; i++) {
         if (static_cast<void*>(this->toolbarWidgets[i].get()) == static_cast<void*>(toolbar)) {
             return TOOLBAR_DEFINITIONS[i].propName;
@@ -728,9 +879,17 @@ auto MainWindow::getToolMenuHandler() const -> ToolMenuHandler* { return this->t
 void MainWindow::loadMainCSS(GladeSearchpath* gladeSearchPath, const gchar* cssFilename) {
     auto filepath = gladeSearchPath->findFile("", cssFilename);
     xoj::util::GObjectSPtr<GtkCssProvider> provider(gtk_css_provider_new(), xoj::util::adopt);
+#if GTK_MAJOR_VERSION == 3
     gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()), nullptr);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider.get()),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+#else
+    // GTK4 drops the GError** out-param (parse errors are reported via a "parsing-error" signal
+    // instead) and GdkScreen->GdkDisplay for the provider-for-* function.
+    gtk_css_provider_load_from_path(provider.get(), char_cast(filepath.u8string().c_str()));
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider.get()),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+#endif
 }
 
 PdfFloatingToolbox* MainWindow::getPdfToolbox() const { return this->pdfFloatingToolBox.get(); }

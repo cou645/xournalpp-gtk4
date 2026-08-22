@@ -3,8 +3,11 @@
 #include <algorithm>  // for max, min
 #include <memory>
 
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape, GDK_KEY_Return
+
 #include "control/LatexController.h"
 #include "model/TexImage.h"
+#include "util/GtkUtil.h"  // for addKeyActivatesWidget
 #include "util/Range.h"
 
 // Default background color of the preview.
@@ -97,6 +100,11 @@ void AbstractLatexDialog::connectStandardSignals() {
                          gtk_window_close(self->window.get());
                      }),
                      this);
+    // GTK4 Builder XML drops the <accelerator> tag (both intEdTexDialog.glade and
+    // extEdTexDialog.glade used it to bind Escape to btCancel's "activate" and Ctrl+Return to
+    // btOk's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(window.get(), GTK_WIDGET(btCancel), GDK_KEY_Escape);
+    xoj::util::gtk::addKeyActivatesWidget(window.get(), GTK_WIDGET(btOk), GDK_KEY_Return, GDK_CONTROL_MASK);
 
     gtk_drawing_area_set_draw_func(this->previewDrawingArea, GtkDrawingAreaDrawFunc(previewDrawFunc), this, nullptr);
     if (texCtrl->temporaryRender) {

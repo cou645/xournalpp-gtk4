@@ -136,7 +136,9 @@ static std::tuple<GtkWidget*, std::vector<ShowLayerEntry>, std::vector<std::pair
         gtk_grid_attach(grid, entries.emplace_back(lc, id).checkButton, 1, y, 1, 1);
     }
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(GTK_WIDGET(grid));
+#endif
     return {GTK_WIDGET(grid), std::move(entries), std::move(radioButtons)};
 }
 
@@ -175,7 +177,9 @@ static GtkBox* makePopoverContent() {
     addSpecialButton(box, _("Add a layer above the active layer"), Action::LAYER_NEW_ABOVE_CURRENT);
     addSpecialButton(box, _("Add a layer below the active layer"), Action::LAYER_NEW_BELOW_CURRENT);
     gtk_box_append(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(GTK_WIDGET(box));
+#endif
     return box;
 }
 
@@ -300,7 +304,13 @@ ToolPageLayer::~ToolPageLayer() = default;
 auto ToolPageLayer::getToolDisplayName() const -> std::string { return _("Layer Combo"); }
 
 auto ToolPageLayer::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name(this->iconName.c_str(), GTK_ICON_SIZE_SMALL_TOOLBAR);
+#else
+    GtkWidget* img = gtk_image_new_from_icon_name(this->iconName.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 16);
+    return img;
+#endif
 }
 
 auto ToolPageLayer::createItem(bool horizontal) -> xoj::util::WidgetSPtr {

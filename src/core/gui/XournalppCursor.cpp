@@ -113,6 +113,31 @@ constexpr auto DELTA_ANGLE_ARROW_HEAD = M_PI / 6.0;
 constexpr auto LENGTH_ARROW_HEAD = 0.7;
 constexpr auto RESIZE_CURSOR_HASH_PRECISION = 1000;
 
+#if GTK_MAJOR_VERSION != 3
+namespace {
+// Replaces both gdk_pixbuf_get_from_surface() (whose header doesn't exist under GTK4) and
+// gdk_cursor_new_from_surface()/gdk_cursor_new_from_pixbuf() (both removed) in one place, rather
+// than repeating a PNG-encode roundtrip at each of this file's several cairo-surface-based custom
+// cursor construction sites. See ClipboardHandler.cpp's copy() for the same technique applied to
+// clipboard images.
+auto cursorFromSurface(cairo_surface_t* surface, int hotX, int hotY) -> GdkCursor* {
+    GString* pngString = g_string_sized_new(65536);
+    cairo_surface_write_to_png_stream(
+            surface,
+            +[](void* closure, const unsigned char* data, unsigned int length) {
+                g_string_append_len(static_cast<GString*>(closure), reinterpret_cast<const char*>(data), length);
+                return CAIRO_STATUS_SUCCESS;
+            },
+            pngString);
+    GBytes* bytes = g_bytes_new(pngString->str, pngString->len);
+    xoj::util::GObjectSPtr<GdkTexture> texture(gdk_texture_new_from_bytes(bytes, nullptr), xoj::util::adopt);
+    g_bytes_unref(bytes);
+    g_string_free(pngString, true);
+    return gdk_cursor_new_from_texture(texture.get(), hotX, hotY, nullptr);
+}
+}  // namespace
+#endif
+
 
 XournalppCursor::~XournalppCursor() = default;
 
@@ -170,6 +195,7 @@ void XournalppCursor::setCursorBusy(bool busy) {
 
     this->busy = busy;
 
+#if GTK_MAJOR_VERSION == 3
     if (busy) {
         GdkWindow* window = gtk_widget_get_window(win->getWindow());
         xoj::util::GObjectSPtr<GdkCursor> cursor(
@@ -181,6 +207,15 @@ void XournalppCursor::setCursorBusy(bool busy) {
             gdk_window_set_cursor(gtk_widget_get_window(win->getWindow()), nullptr);
         }
     }
+#else
+    if (busy) {
+        xoj::util::GObjectSPtr<GdkCursor> cursor(
+                gdk_cursor_new_from_name(cssCursors[CRSR_BUSY].cssName, nullptr), xoj::util::adopt);
+        gtk_widget_set_cursor(win->getWindow(), cursor.get());
+    } else {
+        gtk_widget_set_cursor(win->getWindow(), nullptr);
+    }
+#endif
 
     updateCursor();
 }
@@ -335,6 +370,7 @@ void XournalppCursor::updateCursor() {
         }
     }
 
+#if GTK_MAJOR_VERSION == 3
     GdkWindow* window = gtk_widget_get_window(xournal->getWidget());
     if (window) {
         if (cursor != nullptr) {
@@ -342,6 +378,12 @@ void XournalppCursor::updateCursor() {
         }
         gtk_widget_set_sensitive(xournal->getWidget(), !this->busy);
     }
+#else
+    if (cursor != nullptr) {
+        gtk_widget_set_cursor(xournal->getWidget(), cursor);
+    }
+    gtk_widget_set_sensitive(xournal->getWidget(), !this->busy);
+#endif
     // Performance removal!
     // If this line is ever required, make sure this function is never called, when the cursor is not set.
     // gdk_display_sync(gdk_display_get_default());
@@ -385,12 +427,17 @@ auto XournalppCursor::getResizeCursor(double deltaAngle) -> GdkCursor* {
     }
 
     cairo_destroy(cr);
+#if GTK_MAJOR_VERSION == 3
     GdkPixbuf* pixbuf = gdk_pixbuf_get_from_surface(crCursor, 0, 0, RESIZE_CURSOR_SIZE, RESIZE_CURSOR_SIZE);
     cairo_surface_destroy(crCursor);
     GdkCursor* cursor =
             gdk_cursor_new_from_pixbuf(gtk_widget_get_display(control->getWindow()->getXournal()->getWidget()), pixbuf,
                                        RESIZE_CURSOR_SIZE / 2, RESIZE_CURSOR_SIZE / 2);
     g_object_unref(pixbuf);
+#else
+    GdkCursor* cursor = cursorFromSurface(crCursor, RESIZE_CURSOR_SIZE / 2, RESIZE_CURSOR_SIZE / 2);
+    cairo_surface_destroy(crCursor);
+#endif
     return cursor;
 }
 
@@ -416,8 +463,13 @@ auto XournalppCursor::getEraserCursor() -> GdkCursor* {
     cairo_set_source_rgb(cr, 0, 0, 0);
     cairo_stroke(cr);
     cairo_destroy(cr);
+#if GTK_MAJOR_VERSION == 3
     GdkCursor* cursor =
             gdk_cursor_new_from_surface(gdk_display_get_default(), surface, cursorSize / 2.0, cursorSize / 2.0);
+#else
+    GdkCursor* cursor =
+            cursorFromSurface(surface, static_cast<int>(cursorSize / 2.0), static_cast<int>(cursorSize / 2.0));
+#endif
     cairo_surface_destroy(surface);
     return cursor;
 }
@@ -531,11 +583,16 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     }
 
     cairo_destroy(cr);
+#if GTK_MAJOR_VERSION == 3
     GdkPixbuf* pixbuf = gdk_pixbuf_get_from_surface(crCursor, 0, 0, width, height);
     cairo_surface_destroy(crCursor);
     GdkCursor* gdkCursor = gdk_cursor_new_from_pixbuf(
             gtk_widget_get_display(control->getWindow()->getXournal()->getWidget()), pixbuf, centerX, centerY);
     g_object_unref(pixbuf);
+#else
+    GdkCursor* gdkCursor = cursorFromSurface(crCursor, centerX, centerY);
+    cairo_surface_destroy(crCursor);
+#endif
     return gdkCursor;
 }
 
@@ -555,6 +612,7 @@ void XournalppCursor::setCursor(guint cursorID) {
         return;
     }
 
+#if GTK_MAJOR_VERSION == 3
     GdkWindow* window = gtk_widget_get_window(xournal->getWidget());
     if (!window) {
         return;
@@ -584,6 +642,31 @@ void XournalppCursor::setCursor(guint cursorID) {
     if (cursor) {
         g_object_unref(cursor);
     }
+#else
+    GdkCursor* cursor = gdk_cursor_new_from_name(cssCursors[cursorID].cssName, nullptr);
+    if (cursor == nullptr)  // failed to get a cursor, try backup cursor.
+    {
+        if (cursorID != CRSR_nullptr) {
+            cursor = gdk_cursor_new_from_name(cssCursors[cursorID].cssBackupName, nullptr);
+
+            // Null cursor is ok but not wanted ... warn user
+            if (cursor == nullptr) {
+                if (CRSR_nullptr == this->currentCursor) {
+                    return;  // We've already been here
+                }
+                g_warning("CSS Cursor and backup not valid '%s', '%s'", cssCursors[cursorID].cssName,
+                          cssCursors[cursorID].cssBackupName);
+            }
+        }
+        cursorID = cursor == nullptr ? CRSR_nullptr : cursorID;
+    }
+
+    this->currentCursor = cursorID;
+    gtk_widget_set_cursor(xournal->getWidget(), cursor);
+    if (cursor) {
+        g_object_unref(cursor);
+    }
+#endif
 }
 
 
@@ -652,11 +735,16 @@ auto XournalppCursor::createCustomDrawDirCursor(int size, bool shift, bool ctrl)
     }
 
     cairo_destroy(cr);
+#if GTK_MAJOR_VERSION == 3
     GdkPixbuf* pixbuf = gdk_pixbuf_get_from_surface(crCursor, 0, 0, width, height);
     cairo_surface_destroy(crCursor);
     GdkCursor* cursor = gdk_cursor_new_from_pixbuf(
             gtk_widget_get_display(control->getWindow()->getXournal()->getWidget()), pixbuf, centerX, centerY);
     g_object_unref(pixbuf);
+#else
+    GdkCursor* cursor = cursorFromSurface(crCursor, centerX, centerY);
+    cairo_surface_destroy(crCursor);
+#endif
 
     return cursor;
 }

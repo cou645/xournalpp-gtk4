@@ -8,6 +8,8 @@
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 
 #include "gui/Builder.h"
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
+#include "util/GtkUtil.h"    // for addKeyActivatesWidget
 #include "util/ElementRange.h"  // for parse, PageRangeVector
 #include "util/gtk4_helper.h"
 
@@ -107,6 +109,9 @@ ExportDialog::ExportDialog(GladeSearchpath* gladeSearchPath, ExportGraphicsForma
 
 
     g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (this dialog's .glade used it to bind Escape
+    // to btCancel's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(this->window.get(), builder.get("btCancel"), GDK_KEY_Escape);
     g_signal_connect_swapped(builder.get("btOk"), "clicked", G_CALLBACK(ExportDialog::onSuccessCallback), this);
 
     /**

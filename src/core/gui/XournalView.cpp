@@ -41,6 +41,7 @@
 #include "util/Point.h"                          // for Point
 #include "util/Rectangle.h"                      // for Rectangle
 #include "util/Util.h"                           // for npos
+#include "util/gdk4_helper.h"                    // for GDK_ALT_MASK
 #include "util/glib_casts.h"                     // for wrap_v
 #include "util/gtk4_helper.h"                    // for gtk_scrolled_window_set_child
 #include "util/safe_casts.h"                     // for round_cast
@@ -52,9 +53,10 @@
 
 using xoj::util::Rectangle;
 
-constexpr int REGULAR_MOVE_AMOUNT = 3;
-constexpr int SMALL_MOVE_AMOUNT = 1;
-constexpr int LARGE_MOVE_AMOUNT = 10;
+constexpr double REGULAR_MOVE_AMOUNT = 3;
+constexpr double FINE_MOVE_AMOUNT = 1;      // Ctrl+Arrow
+constexpr double SMALL_MOVE_AMOUNT = 0.5;   // Alt+Arrow
+constexpr double LARGE_MOVE_AMOUNT = 10;    // Shift+Arrow
 
 std::pair<size_t, size_t> XournalView::preloadPageBounds(size_t page, size_t maxPage) {
     const size_t preloadBefore = this->control->getSettings()->getPreloadPagesBefore();
@@ -79,10 +81,10 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
     this->widget = gtk_xournal_new(this, inputContext, scrollHandling->getVertical(), scrollHandling->getHorizontal());
     g_object_ref_sink(this->widget);  // take ownership without increasing the ref count
 
-    gtk_container_add(GTK_CONTAINER(parent), this->widget);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(parent), this->widget);
     gtk_widget_show(this->widget);
 
-
+#if GTK_MAJOR_VERSION == 3
     g_signal_connect(getWidget(), "realize", G_CALLBACK(+[](GtkWidget* widget, gpointer) {
                          // Disable event compression
                          if (gtk_widget_get_realized(widget)) {
@@ -92,13 +94,22 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
                          }
                      }),
                      nullptr);
+#endif
+    // Todo(gtk4): GTK4 no longer exposes per-widget GdkWindow event compression for non-toplevel
+    // widgets; event compression is now controlled at the surface (toplevel) level only. Revisit
+    // once running under GTK4 whether input latency/coalescing still needs tuning here.
 
     this->repaintHandler = std::make_unique<RepaintHandler>(this);
 
     control->getZoomControl()->addZoomListener(this);
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_default(this->widget, true);
     gtk_widget_grab_default(this->widget);
+#endif
+    // Todo(gtk4): GTK4 drops the window-level "default widget" concept for arbitrary widgets in
+    // favor of GtkWidget's activate-default action; revisit once GTK4-testable whether this
+    // canvas still needs to be reachable as the default-activated widget.
 
     gtk_widget_grab_focus(this->widget);
 
@@ -108,7 +119,15 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 XournalView::~XournalView() {
     g_source_remove(this->cleanupTimeout);
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_destroy(this->widget);
+#else
+    // this->widget was ref_sink'd in the constructor (one owning reference held by XournalView,
+    // independent of the GtkScrolledWindow's own reference from being its child). Unparent to
+    // drop out of the widget tree, then release our own reference.
+    gtk_widget_unparent(this->widget);
+    g_object_unref(this->widget);
+#endif
     this->widget = nullptr;
 }
 
@@ -174,9 +193,20 @@ auto XournalView::onKeyPressEvent(const KeyEvent& event) -> bool {
             return true;
         }
 
-        int d = REGULAR_MOVE_AMOUNT;
-        if (state == GDK_MOD1_MASK) {
+        // Patch 15.6: R toggles an arrowhead mark's "inverted" mode (see
+        // EditSelection::toggleArrowHeadInvert()'s own doc comment) - a no-op, falling through to
+        // whatever else "R" might otherwise do, if the selection isn't a single arrowhead.
+        if (keyval == GDK_KEY_r || keyval == GDK_KEY_R) {
+            if (selection->toggleArrowHeadInvert()) {
+                return true;
+            }
+        }
+
+        double d = REGULAR_MOVE_AMOUNT;
+        if (state == GDK_ALT_MASK) {
             d = SMALL_MOVE_AMOUNT;
+        } else if (state == GDK_CONTROL_MASK) {
+            d = FINE_MOVE_AMOUNT;
         } else if (state == GDK_SHIFT_MASK) {
             d = LARGE_MOVE_AMOUNT;
         }

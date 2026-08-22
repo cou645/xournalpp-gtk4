@@ -24,7 +24,23 @@ static GAction* findAction(GtkActionable* w) {
         return nullptr;
     }
     std::string groupname(namesv.substr(0, dotpos));
+#if GTK_MAJOR_VERSION == 3
     GActionGroup* win = gtk_widget_get_action_group(GTK_WIDGET(w), groupname.c_str());
+#else
+    // GTK4 drops the generic action-group-by-namespace lookup entirely; resolve "win"/"app"
+    // against the widget's root window / its application directly instead, matching how this
+    // codebase's own action namespaces are actually inserted (GtkApplicationWindow implements
+    // GActionGroup for "win"; the GtkApplication itself does for "app").
+    GtkRoot* root = gtk_widget_get_root(GTK_WIDGET(w));
+    GActionGroup* win = nullptr;
+    if (root != nullptr) {
+        if (groupname == "win") {
+            win = G_ACTION_GROUP(root);
+        } else if (groupname == "app" && GTK_IS_WINDOW(root)) {
+            win = G_ACTION_GROUP(gtk_window_get_application(GTK_WINDOW(root)));
+        }
+    }
+#endif
     if (!win) {
         // Most likely the widget just got removed from the toplevel
         g_debug("xoj::util::gtk::findAction: could not find action group \"%s\"", groupname.data());
@@ -39,6 +55,7 @@ static GAction* findAction(GtkActionable* w) {
 }
 
 void setToggleButtonUnreleasable(GtkToggleButton* btn) {
+#if GTK_MAJOR_VERSION == 3
     // "hierarchy-change" is emitted when the widget is added to/removed from a toplevel's descendance
     // We use this to connect to the suitable GAction signals once the widget has been added to the toolbar
     g_signal_connect(btn, "hierarchy-changed", G_CALLBACK(+[](GtkWidget* btn, GtkWidget*, gpointer) {
@@ -62,6 +79,31 @@ void setToggleButtonUnreleasable(GtkToggleButton* btn) {
                                  action, GConnectFlags(0));
                      }),
                      nullptr);
+#else
+    // GTK4 drops "hierarchy-changed" in favor of the "root" property: watch notify::root instead
+    // to know when the widget has landed under a realized toplevel.
+    g_signal_connect(btn, "notify::root", G_CALLBACK(+[](GtkWidget* btn, GParamSpec*, gpointer) {
+                         if (!GTK_IS_WINDOW(gtk_widget_get_root(btn))) {
+                             return;  // The widget was removed from the hierarchy
+                         }
+                         GAction* action = findAction(GTK_ACTIONABLE(btn));
+                         if (!action) {
+                             return;
+                         }
+
+                         g_signal_connect_object(
+                                 btn, "toggled", G_CALLBACK(+[](GtkToggleButton* btn, gpointer a) {
+                                     xoj::util::GVariantSPtr state(g_action_get_state(G_ACTION(a)), xoj::util::adopt);
+                                     GVariant* target = gtk_actionable_get_action_target_value(GTK_ACTIONABLE(btn));
+                                     if (bool active = g_variant_equal(state.get(), target);
+                                         active && !gtk_toggle_button_get_active(btn)) {
+                                         gtk_toggle_button_set_active(btn, true);
+                                     }
+                                 }),
+                                 action, GConnectFlags(0));
+                     }),
+                     nullptr);
+#endif
 }
 
 void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a) {
@@ -74,6 +116,7 @@ void setWidgetFollowActionEnabled(GtkWidget* w, GAction* a) {
 }
 
 std::optional<double> getWidgetDPI(GtkWidget* w) {
+#if GTK_MAJOR_VERSION == 3
     GdkWindow* win = gtk_widget_get_window(w);
     GdkDisplay* disp = gtk_widget_get_display(w);
     if (win && disp) {
@@ -92,8 +135,48 @@ std::optional<double> getWidgetDPI(GtkWidget* w) {
         }
     }
     return std::nullopt;
+#else
+    // GTK4 has no per-widget GdkWindow; look up the monitor via the widget's native ancestor's
+    // GdkSurface instead (only realized natives - i.e. toplevels - have one).
+    if (GtkNative* native = gtk_widget_get_native(w); native) {
+        if (GdkSurface* surface = gtk_native_get_surface(native); surface) {
+            GdkDisplay* disp = gtk_widget_get_display(w);
+            if (GdkMonitor* mon = gdk_display_get_monitor_at_surface(disp, surface); mon) {
+                int h = gdk_monitor_get_height_mm(mon);
+                GdkRectangle r;
+                gdk_monitor_get_geometry(mon, &r);
+                auto res = static_cast<double>(r.height) * 25.4 / static_cast<double>(h);
+                g_debug("Automatic DPI conf: monitor height %d mm - DPI = %f", h, res);
+                res = std::clamp(res, 36., 720.);
+                return res;
+            }
+        }
+    }
+    return std::nullopt;
+#endif
 }
 
+void addKeyActivatesWidget(GtkWindow* window, GtkWidget* target, guint keyval, GdkModifierType modifiers) {
+    struct Data {
+        GtkWidget* target;
+        guint keyval;
+        GdkModifierType modifiers;
+    };
+    auto* data = new Data{target, keyval, modifiers};
+    GtkEventController* ctrl = gtk_event_controller_key_new();
+    gtk_widget_add_controller(GTK_WIDGET(window), ctrl);
+    g_signal_connect_data(
+            ctrl, "key-pressed",
+            G_CALLBACK(+[](GtkEventControllerKey*, guint kv, guint, GdkModifierType state, gpointer d) -> gboolean {
+                auto* data = static_cast<Data*>(d);
+                if (kv == data->keyval && state == data->modifiers) {
+                    gtk_widget_activate(data->target);
+                    return true;
+                }
+                return false;
+            }),
+            data, +[](gpointer d, GClosure*) { delete static_cast<Data*>(d); }, GConnectFlags(0));
+}
 
 #if GTK_MAJOR_VERSION == 3
 void setRadioButtonActionName(GtkRadioButton* btn, const char* actionNamespace, const char* actionName) {

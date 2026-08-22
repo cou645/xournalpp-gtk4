@@ -63,6 +63,33 @@ auto LatexGenerator::templateSub(const std::string& input, const std::string& te
         strippedBody += l;
     }
 
+    // Patch 13.11: replace every unfilled "•" placeholder (left over from the LaTeX completion
+    // feature, patch 13.1 onwards) with "\text{•}" before compilation - this way it still renders
+    // visibly in the output PDF (matching Texmaker's own behavior, which the user preferred over the
+    // plain "@" fallback of patch 13.10) rather than triggering a "Missing character" warning from
+    // pdflatex's default fonts, which don't have a glyph for the raw Unicode bullet character on its
+    // own outside of \text{} (a plain amsmath macro, already available via the default template).
+    //
+    // Patch 13.16: the large circle placeholder character ("◯", U+25EF - see IntEdLatexDialog.cpp's
+    // own comment on it) gets exactly the same treatment, for exactly the same reason - it is just as
+    // absent from pdflatex's default fonts outside of \text{}.
+    {
+        const std::string bullet = "\xe2\x80\xa2";
+        const std::string bulletReplacement = "\\text{\xe2\x80\xa2}";
+        size_t pos = 0;
+        while ((pos = strippedBody.find(bullet, pos)) != std::string::npos) {
+            strippedBody.replace(pos, bullet.size(), bulletReplacement);
+            pos += bulletReplacement.size();
+        }
+        const std::string circle = "\xe2\x97\xaf";
+        const std::string circleReplacement = "\\text{\xe2\x97\xaf}";
+        pos = 0;
+        while ((pos = strippedBody.find(circle, pos)) != std::string::npos) {
+            strippedBody.replace(pos, circle.size(), circleReplacement);
+            pos += circleReplacement.size();
+        }
+    }
+
     vars["TOOL_INPUT"] = strippedBody;
     vars["TEXT_COLOR"] = Util::rgb_to_hex_string(textColor).substr(1);
 

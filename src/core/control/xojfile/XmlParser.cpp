@@ -358,9 +358,23 @@ void XmlParser::parseStrokeTag(const XmlParserHelper::AttributeMap& attributeMap
     const auto capStyle = XmlParserHelper::getAttribMandatory<StrokeCapStyle>(
             xoj::xml_attrs::CAPSTYLE_STR, attributeMap, StrokeCapStyle::ROUND, false);
 
+    // arrow (absent = not an arrow)
+    const auto arrowKind =
+            XmlParserHelper::getAttribMandatory<ArrowKind>(xoj::xml_attrs::ARROW_STR, attributeMap, ArrowKind::NONE, false);
+
     // line style
     const auto lineStyle =
             XmlParserHelper::getAttribMandatory<LineStyle>(xoj::xml_attrs::STYLE_STR, attributeMap, {}, false);
+
+    // Patch 15.2: snappable tip marker (arrowhead marks) - optional, absent for every ordinary stroke.
+    const auto snappableTipSV =
+            XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::SNAPPABLE_TIP_STR, attributeMap);
+    const bool snappableTip = snappableTipSV.has_value() && *snappableTipSV == "true";
+
+    // Patch 15.6: "inverted" arrowhead marker - optional, absent unless the user pressed R.
+    const auto arrowHeadInvertedSV =
+            XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::ARROWHEAD_INVERTED_STR, attributeMap);
+    const bool arrowHeadInverted = arrowHeadInvertedSV.has_value() && *arrowHeadInvertedSV == "true";
 
     // audio filename and timestamp
     const auto optFilename = XmlParserHelper::getAttrib<fs::path>(xoj::xml_attrs::AUDIO_FILENAME_STR, attributeMap);
@@ -373,9 +387,15 @@ void XmlParser::parseStrokeTag(const XmlParserHelper::AttributeMap& attributeMap
                 XmlParserHelper::getAttribMandatory<size_t>(xoj::xml_attrs::TIMESTAMP_STR, attributeMap, 0UL);
     }
 
+    // author (collaboration); absent on ordinary documents
+    const auto author = XmlParserHelper::getAttrib<std::string_view>(xoj::xml_attrs::AUTHOR_STR, attributeMap);
+
     // forward data to builder
-    this->builder.addStroke(tool, color, width, fill, capStyle, lineStyle, std::move(this->tempFilename),
+    this->builder.addStroke(tool, color, width, fill, capStyle, arrowKind, lineStyle, std::move(this->tempFilename),
                             this->tempTimestamp);
+    if (author && !author->empty()) {
+        this->builder.setStrokeAuthor(std::string(*author));
+    }
 
     // Reset timestamp, filename was already moved from
     this->tempTimestamp = 0;

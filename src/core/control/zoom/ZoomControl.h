@@ -198,8 +198,14 @@ private:
     double withZoomStep(ZoomDirection direction, double stepSize) const;
 
     friend bool onWindowSizeChangedEvent(GtkWidget* widget, GdkEvent* event, ZoomControl* zoom);
+#if GTK_MAJOR_VERSION == 3
     friend bool onScrolledwindowMainScrollEvent(GtkWidget* widget, GdkEventScroll* event, ZoomControl* zoom);
     friend bool onTouchpadPinchEvent(GtkWidget* widget, GdkEventTouchpadPinch* event, ZoomControl* zoom);
+#else
+    friend gboolean onScrolledwindowMainScrollEvent(GtkEventControllerScroll* controller, double dx, double dy,
+                                                    ZoomControl* zoom);
+    friend gboolean onTouchpadPinchEvent(GtkEventControllerLegacy* controller, GdkEvent* event, ZoomControl* zoom);
+#endif
 
 private:
     XournalView* view = nullptr;

@@ -2430,6 +2430,7 @@ msgstr "Höhe"
 
 #: ../ui/exportSettings.glade:53 ../ui/settings.glade:260
 #: ../ui/settings.glade:277 ../ui/settings.glade:3816
+#: ../ui/latexSettings.glade:636
 msgid "None"
 msgstr "Keine"
 
@@ -2647,6 +2648,43 @@ msgstr "Erweiterung der temporären Datei"
 #: ../ui/latexSettings.glade:619
 msgid "Automatically confirm on editor exit"
 msgstr "Beim Beenden des Editors automatisch bestätigen"
+
+#: ../ui/latexSettings.glade:548
+msgid "Enable autocompletion"
+msgstr "Autovervollständigung aktivieren"
+
+#: ../ui/latexSettings.glade:570
+msgid "Trigger after"
+msgstr "Auslösung nach"
+
+#: ../ui/latexSettings.glade:598
+msgid "letter(s) typed"
+msgstr "getippten Buchstaben"
+
+#: ../ui/latexSettings.glade:623
+msgid "Trailing placeholder after completion:"
+msgstr "Nachgestellter Platzhalter nach Vervollständigung:"
+
+#: ../ui/latexSettings.glade:658
+msgid "Allow cursor navigation alone to trigger the popup"
+msgstr "Reine Cursor-Navigation kann das Popup auslösen"
+
+#: ../ui/latexSettings.glade:675
+msgid ""
+"The dictionary can be edited to add your own terms - the higher up a term "
+"appears in the file, the higher its priority during completion."
+msgstr ""
+"Das Wörterbuch kann bearbeitet werden, um eigene Begriffe hinzuzufügen - "
+"je weiter oben ein Begriff in der Datei steht, desto höher ist seine "
+"Priorität bei der Vervollständigung."
+
+#: ../ui/latexSettings.glade:686
+msgid "Open dictionary"
+msgstr "Wörterbuch öffnen"
+
+#: ../ui/latexSettings.glade:704
+msgid "Autocompletion"
+msgstr "Autovervollständigung"
 
 #: ../ui/latexSettings.glade:649
 msgid "External Editor (Expert user only)"

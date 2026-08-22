@@ -190,6 +190,13 @@ private:
     double imgheight = 0;
 
     /**
+     * Natural (unscaled) height corresponding to a scale of 1 for the element being replaced,
+     * in points. For a TexImage this is the PDF's intrinsic page height; for a Text this is
+     * kReferenceFontSize. 0 if creating a brand-new formula.
+     */
+    double prevNaturalHeight = 0;
+
+    /**
      * Document
      */
     Document* doc = nullptr;

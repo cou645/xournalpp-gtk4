@@ -7,6 +7,8 @@
 #include <pango/pango.h>  // for PANGO_WEIGHT_NORMAL
 
 #include "gui/Builder.h"
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
+#include "util/GtkUtil.h"    // for addKeyActivatesWidget
 #include "gui/toolbarMenubar/model/ToolbarData.h"   // for ToolbarData
 #include "gui/toolbarMenubar/model/ToolbarModel.h"  // for ToolbarModel
 #include "util/Assert.h"                            // for xoj_assert
@@ -78,6 +80,9 @@ ToolbarManageDialog::ToolbarManageDialog(GladeSearchpath* gladeSearchPath, Toolb
     g_signal_connect(copyButton, "clicked", G_CALLBACK(buttonCopyCallback), this);
 
     g_signal_connect_swapped(builder.get("btClose"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (toolbarManageDialog.glade used it to bind
+    // Escape to btClose's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(this->window.get(), builder.get("btClose"), GDK_KEY_Escape);
 }
 
 ToolbarManageDialog::~ToolbarManageDialog() { this->callback(); }

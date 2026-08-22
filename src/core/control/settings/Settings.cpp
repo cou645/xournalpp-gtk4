@@ -43,7 +43,7 @@ constexpr auto DEFAULT_TOOLBAR = "Portrait";
 #define SAVE_STRING_PROP(var) xmlNode = saveProperty((const char*)#var, (var).empty() ? "" : (var).data(), root)
 #define SAVE_FONT_PROP(var) xmlNode = saveProperty((const char*)#var, var.asString().c_str(), root)
 #define SAVE_INT_PROP(var) xmlNode = saveProperty((const char*)#var, var, root)
-#define SAVE_UINT_PROP(var) xmlNode = savePropertyUnsigned((const char*)#var, var, root)
+#define SAVE_UINT_PROP(var) xmlNode = savePropertyUnsigned((const char*)#var, static_cast<unsigned int>(var), root)
 #define SAVE_DOUBLE_PROP(var) xmlNode = savePropertyDouble((const char*)#var, var, root)
 #define ATTACH_COMMENT(var)                     \
     com = xmlNewComment((const xmlChar*)(var)); \
@@ -146,6 +146,24 @@ void Settings::loadDefault() {
     this->snapGrid = true;
     this->snapGridTolerance = 0.50;
     this->snapGridSize = DEFAULT_GRID_SIZE;
+    this->snapToObjects = true;
+    this->equidistantSnappingEnabled = true;
+    this->pageCenteringSnappingEnabled = true;
+    this->coordinateSystemAssistEnabled = true;
+    this->circleAssistEnabled = true;
+    this->graduationAssistEnabled = true;
+    this->graduationOrientationEnabled = true;
+    this->tableContentCenteringAssistEnabled = true;
+    this->splineSnappingEnabled = true;
+    this->alignmentSnapTolerancePx = 6.0;
+    this->textYCenterFraction = 0.6;
+    this->lineCrossSnapTolerancePx = 6.0;
+    this->lineCrossMinLength = 50.0;
+    this->splineAlignmentSnapTolerancePx = 6.0;
+    this->diagonalSnapTolerancePx = 15.0;
+    this->perpendicularCrossBoostFactor = 4.0;
+    this->lineEndAnchorToleranceFactor = 0.9;
+    this->smallMarkMaxLength = 15.0;
 
     this->strokeRecognizerMinSize = 40;
 
@@ -434,11 +452,11 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("forceZoomToFitOnLoad")) == 0) {
         this->forceZoomToFitOnLoad = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("displayDpi")) == 0) {
-        this->displayDpi = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->displayDpi = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("mainWndWidth")) == 0) {
-        this->mainWndWidth = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->mainWndWidth = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("mainWndHeight")) == 0) {
-        this->mainWndHeight = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->mainWndHeight = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("maximized")) == 0) {
         this->maximized = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("showToolbar")) == 0) {
@@ -457,7 +475,8 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         }
         this->sidebarNumberingStyle = static_cast<SidebarNumberingStyle>(num);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarWidth")) == 0) {
-        this->sidebarWidth = std::max<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10), 50);
+        this->sidebarWidth =
+                std::max<int>(static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10)), 50);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("sidebarOnRight")) == 0) {
         this->sidebarOnRight = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("scrollbarOnLeft")) == 0) {
@@ -465,9 +484,9 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("menubarVisible")) == 0) {
         this->menubarVisible = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numColumns")) == 0) {
-        this->numColumns = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->numColumns = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numRows")) == 0) {
-        this->numRows = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->numRows = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("viewFixedRows")) == 0) {
         this->viewFixedRows = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("layoutVertical")) == 0) {
@@ -481,7 +500,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("showPageShadow")) == 0) {
         this->showPageShadow = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numPairsOffset")) == 0) {
-        this->numPairsOffset = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->numPairsOffset = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("presentationMode")) == 0) {
         this->presentationMode = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("autoloadMostRecent")) == 0) {
@@ -499,11 +518,13 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("highlightPosition")) == 0) {
         this->highlightPosition = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightColor")) == 0) {
-        this->cursorHighlightColor = g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->cursorHighlightColor =
+                static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightRadius")) == 0) {
         this->cursorHighlightRadius = g_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightBorderColor")) == 0) {
-        this->cursorHighlightBorderColor = g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->cursorHighlightBorderColor =
+                static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("cursorHighlightBorderWidth")) == 0) {
         this->cursorHighlightBorderWidth = g_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("useStockIcons")) == 0) {
@@ -525,7 +546,7 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("autosaveEnabled")) == 0) {
         this->autosaveEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("autosaveTimeout")) == 0) {
-        this->autosaveTimeout = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->autosaveTimeout = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("defaultViewModeAttributes")) == 0) {
         this->viewModes.at(PresetViewModeIds::VIEW_MODE_DEFAULT) =
                 settingsStringToViewMode(reinterpret_cast<const char*>(value));
@@ -540,19 +561,24 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pageRerenderThreshold")) == 0) {
         this->pageRerenderThreshold = g_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pdfPageCacheSize")) == 0) {
-        this->pdfPageCacheSize = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->pdfPageCacheSize = static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("preloadPagesBefore")) == 0) {
-        this->preloadPagesBefore = g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->preloadPagesBefore =
+                static_cast<unsigned int>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("preloadPagesAfter")) == 0) {
-        this->preloadPagesAfter = g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->preloadPagesAfter =
+                static_cast<unsigned int>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("eagerPageCleanup")) == 0) {
         this->eagerPageCleanup = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectionBorderColor")) == 0) {
-        this->selectionBorderColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
+        this->selectionBorderColor =
+                Color(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("selectionMarkerColor")) == 0) {
-        this->selectionMarkerColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
+        this->selectionMarkerColor =
+                Color(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("activeSelectionColor")) == 0) {
-        this->activeSelectionColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
+        this->activeSelectionColor =
+                Color(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
 
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("recolor.enabled")) == 0) {
         this->recolorParameters.recolorizeMainView = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
@@ -561,15 +587,16 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
                 xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("recolor.light")) == 0) {
         this->recolorParameters.recolor =
-                Recolor(ColorU8(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)),
+                Recolor(ColorU8(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10))),
                         this->recolorParameters.recolor.getDark());
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("recolor.dark")) == 0) {
         this->recolorParameters.recolor =
                 Recolor(this->recolorParameters.recolor.getLight(),
-                        ColorU8(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
+                        ColorU8(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10))));
 
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("backgroundColor")) == 0) {
-        this->backgroundColor = Color(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10));
+        this->backgroundColor =
+                Color(static_cast<uint32_t>(g_ascii_strtoull(reinterpret_cast<const char*>(value), nullptr, 10)));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("addHorizontalSpace")) == 0) {
         this->addHorizontalSpace = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("addHorizontalSpaceAmount")) == 0) {
@@ -601,13 +628,50 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("drawDirModsEnabled")) == 0) {
         this->drawDirModsEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("drawDirModsRadius")) == 0) {
-        this->drawDirModsRadius = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->drawDirModsRadius =
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapRotation")) == 0) {
         this->snapRotation = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapRotationTolerance")) == 0) {
         this->snapRotationTolerance = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapGrid")) == 0) {
         this->snapGrid = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapToObjects")) == 0) {
+        this->snapToObjects = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("equidistantSnappingEnabled")) == 0) {
+        this->equidistantSnappingEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("pageCenteringSnappingEnabled")) == 0) {
+        this->pageCenteringSnappingEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("coordinateSystemAssistEnabled")) == 0) {
+        this->coordinateSystemAssistEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("circleAssistEnabled")) == 0) {
+        this->circleAssistEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("graduationAssistEnabled")) == 0) {
+        this->graduationAssistEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("graduationOrientationEnabled")) == 0) {
+        this->graduationOrientationEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("tableContentCenteringAssistEnabled")) == 0) {
+        this->tableContentCenteringAssistEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("splineSnappingEnabled")) == 0) {
+        this->splineSnappingEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("alignmentSnapTolerancePx")) == 0) {
+        this->alignmentSnapTolerancePx = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("textYCenterFraction")) == 0) {
+        this->textYCenterFraction = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lineCrossSnapTolerancePx")) == 0) {
+        this->lineCrossSnapTolerancePx = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lineCrossMinLength")) == 0) {
+        this->lineCrossMinLength = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("splineAlignmentSnapTolerancePx")) == 0) {
+        this->splineAlignmentSnapTolerancePx = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("diagonalSnapTolerancePx")) == 0) {
+        this->diagonalSnapTolerancePx = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("perpendicularCrossBoostFactor")) == 0) {
+        this->perpendicularCrossBoostFactor = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("lineEndAnchorToleranceFactor")) == 0) {
+        this->lineEndAnchorToleranceFactor = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("smallMarkMaxLength")) == 0) {
+        this->smallMarkMaxLength = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapGridSize")) == 0) {
         this->snapGridSize = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapGridTolerance")) == 0) {
@@ -640,15 +704,18 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioGain")) == 0) {
         this->audioGain = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("defaultSeekTime")) == 0) {
-        this->defaultSeekTime = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
+        this->defaultSeekTime =
+                static_cast<unsigned int>(tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioInputDevice")) == 0) {
-        this->audioInputDevice = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->audioInputDevice =
+                static_cast<PaDeviceIndex>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioOutputDevice")) == 0) {
-        this->audioOutputDevice = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->audioOutputDevice =
+                static_cast<PaDeviceIndex>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
 #endif
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("numIgnoredStylusEvents")) == 0) {
-        this->numIgnoredStylusEvents =
-                std::max<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10), 0);
+        this->numIgnoredStylusEvents = std::max<int>(
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10)), 0);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("inputSystemTPCButton")) == 0) {
         this->inputSystemTPCButton = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("inputSystemDrawOutsideWindow")) == 0) {
@@ -656,11 +723,13 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("emptyLastPageAppend")) == 0) {
         this->emptyLastPageAppend = emptyLastPageAppendFromString(reinterpret_cast<char*>(value));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterIgnoreTime")) == 0) {
-        this->strokeFilterIgnoreTime = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->strokeFilterIgnoreTime =
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterIgnoreLength")) == 0) {
         this->strokeFilterIgnoreLength = tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterSuccessiveTime")) == 0) {
-        this->strokeFilterSuccessiveTime = g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10);
+        this->strokeFilterSuccessiveTime =
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("strokeFilterEnabled")) == 0) {
         this->strokeFilterEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("doActionOnStrokeFiltered")) == 0) {
@@ -697,6 +766,20 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
         this->latexSettings.externalEditorCmd = std::string{reinterpret_cast<char*>(value)};
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.temporaryFileExt")) == 0) {
         this->latexSettings.temporaryFileExt = std::string{reinterpret_cast<char*>(value)};
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autocompletionEnabled")) == 0) {
+        this->latexSettings.autocompletionEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autocompletionTriggerLength")) ==
+               0) {
+        this->latexSettings.autocompletionTriggerLength =
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>(
+                                       "latexSettings.autocompletionTrailingPlaceholder")) == 0) {
+        this->latexSettings.autocompletionTrailingPlaceholder =
+                static_cast<int>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("latexSettings.autocompletionOnNavigation")) ==
+               0) {
+        this->latexSettings.autocompletionOnNavigation =
+                xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("snapRecognizedShapesEnabled")) == 0) {
         this->snapRecognizedShapesEnabled = xmlStrcmp(value, reinterpret_cast<const xmlChar*>("true")) == 0;
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("restoreLineWidthEnabled")) == 0) {
@@ -1130,6 +1213,24 @@ void Settings::save() {
     SAVE_BOOL_PROP(snapGrid);
     SAVE_DOUBLE_PROP(snapGridTolerance);
     SAVE_DOUBLE_PROP(snapGridSize);
+    SAVE_BOOL_PROP(snapToObjects);
+    SAVE_BOOL_PROP(equidistantSnappingEnabled);
+    SAVE_BOOL_PROP(pageCenteringSnappingEnabled);
+    SAVE_BOOL_PROP(coordinateSystemAssistEnabled);
+    SAVE_BOOL_PROP(circleAssistEnabled);
+    SAVE_BOOL_PROP(graduationAssistEnabled);
+    SAVE_BOOL_PROP(graduationOrientationEnabled);
+    SAVE_BOOL_PROP(tableContentCenteringAssistEnabled);
+    SAVE_BOOL_PROP(splineSnappingEnabled);
+    SAVE_DOUBLE_PROP(alignmentSnapTolerancePx);
+    SAVE_DOUBLE_PROP(textYCenterFraction);
+    SAVE_DOUBLE_PROP(lineCrossSnapTolerancePx);
+    SAVE_DOUBLE_PROP(lineCrossMinLength);
+    SAVE_DOUBLE_PROP(splineAlignmentSnapTolerancePx);
+    SAVE_DOUBLE_PROP(diagonalSnapTolerancePx);
+    SAVE_DOUBLE_PROP(perpendicularCrossBoostFactor);
+    SAVE_DOUBLE_PROP(lineEndAnchorToleranceFactor);
+    SAVE_DOUBLE_PROP(smallMarkMaxLength);
 
     SAVE_DOUBLE_PROP(strokeRecognizerMinSize);
 
@@ -1234,6 +1335,10 @@ void Settings::save() {
     SAVE_BOOL_PROP(latexSettings.externalEditorAutoConfirm);
     SAVE_STRING_PROP(latexSettings.externalEditorCmd);
     SAVE_STRING_PROP(latexSettings.temporaryFileExt);
+    SAVE_BOOL_PROP(latexSettings.autocompletionEnabled);
+    SAVE_INT_PROP(latexSettings.autocompletionTriggerLength);
+    SAVE_INT_PROP(latexSettings.autocompletionTrailingPlaceholder);
+    SAVE_BOOL_PROP(latexSettings.autocompletionOnNavigation);
 
     xmlNodePtr xmlFont = nullptr;
     xmlFont = xmlNewChild(root, nullptr, reinterpret_cast<const xmlChar*>("property"), nullptr);
@@ -1619,6 +1724,215 @@ void Settings::setSnapGrid(bool b) {
     }
 
     this->snapGrid = b;
+    save();
+}
+
+auto Settings::isSnapToObjects() const -> bool { return this->snapToObjects; }
+
+void Settings::setSnapToObjects(bool b) {
+    if (this->snapToObjects == b) {
+        return;
+    }
+
+    this->snapToObjects = b;
+    save();
+}
+
+auto Settings::isEquidistantSnappingEnabled() const -> bool { return this->equidistantSnappingEnabled; }
+
+void Settings::setEquidistantSnappingEnabled(bool b) {
+    if (this->equidistantSnappingEnabled == b) {
+        return;
+    }
+
+    this->equidistantSnappingEnabled = b;
+    save();
+}
+
+auto Settings::isPageCenteringSnappingEnabled() const -> bool { return this->pageCenteringSnappingEnabled; }
+
+void Settings::setPageCenteringSnappingEnabled(bool b) {
+    if (this->pageCenteringSnappingEnabled == b) {
+        return;
+    }
+
+    this->pageCenteringSnappingEnabled = b;
+    save();
+}
+
+// Patch 11.10.2: CORRECTIF - reverted back to a plain pass-through of the raw stored value. Gating
+// this getter itself on isSnapToObjects() (as patch 11.10 originally did) also affected
+// SettingsDialog::load(), which uses this same getter to populate the checkbox's displayed state -
+// unchecking it in the UI whenever the master toggle happened to be off, even if the user's own
+// stored preference was still checked. The gating now happens at the actual call site instead (see
+// BaseShapeHandler::applyLineCrossingSnap()), leaving this getter - and therefore the checkbox's own
+// displayed/persisted state - entirely independent of isSnapToObjects().
+auto Settings::isCoordinateSystemAssistEnabled() const -> bool { return this->coordinateSystemAssistEnabled; }
+
+void Settings::setCoordinateSystemAssistEnabled(bool b) {
+    if (this->coordinateSystemAssistEnabled == b) {
+        return;
+    }
+
+    this->coordinateSystemAssistEnabled = b;
+    save();
+}
+
+// Patch 11.10.2: see isCoordinateSystemAssistEnabled()'s own comment just above.
+auto Settings::isCircleAssistEnabled() const -> bool { return this->circleAssistEnabled; }
+
+void Settings::setCircleAssistEnabled(bool b) {
+    if (this->circleAssistEnabled == b) {
+        return;
+    }
+
+    this->circleAssistEnabled = b;
+    save();
+}
+
+auto Settings::isGraduationAssistEnabled() const -> bool { return this->graduationAssistEnabled; }
+
+void Settings::setGraduationAssistEnabled(bool b) {
+    if (this->graduationAssistEnabled == b) {
+        return;
+    }
+
+    this->graduationAssistEnabled = b;
+    save();
+}
+
+auto Settings::isGraduationOrientationEnabled() const -> bool { return this->graduationOrientationEnabled; }
+
+void Settings::setGraduationOrientationEnabled(bool b) {
+    if (this->graduationOrientationEnabled == b) {
+        return;
+    }
+
+    this->graduationOrientationEnabled = b;
+    save();
+}
+
+auto Settings::isTableContentCenteringAssistEnabled() const -> bool {
+    return this->tableContentCenteringAssistEnabled;
+}
+
+void Settings::setTableContentCenteringAssistEnabled(bool b) {
+    if (this->tableContentCenteringAssistEnabled == b) {
+        return;
+    }
+
+    this->tableContentCenteringAssistEnabled = b;
+    save();
+}
+
+// Patch 11.10.2: see isCoordinateSystemAssistEnabled()'s own comment above (near line 1730).
+auto Settings::isSplineSnappingEnabled() const -> bool { return this->splineSnappingEnabled; }
+
+void Settings::setSplineSnappingEnabled(bool b) {
+    if (this->splineSnappingEnabled == b) {
+        return;
+    }
+
+    this->splineSnappingEnabled = b;
+    save();
+}
+
+auto Settings::getAlignmentSnapTolerancePx() const -> double { return this->alignmentSnapTolerancePx; }
+
+void Settings::setAlignmentSnapTolerancePx(double d) {
+    if (this->alignmentSnapTolerancePx == d) {
+        return;
+    }
+
+    this->alignmentSnapTolerancePx = d;
+    save();
+}
+
+auto Settings::getTextYCenterFraction() const -> double { return this->textYCenterFraction; }
+
+void Settings::setTextYCenterFraction(double d) {
+    if (this->textYCenterFraction == d) {
+        return;
+    }
+
+    this->textYCenterFraction = d;
+    save();
+}
+
+auto Settings::getLineCrossSnapTolerancePx() const -> double { return this->lineCrossSnapTolerancePx; }
+
+void Settings::setLineCrossSnapTolerancePx(double d) {
+    if (this->lineCrossSnapTolerancePx == d) {
+        return;
+    }
+
+    this->lineCrossSnapTolerancePx = d;
+    save();
+}
+
+auto Settings::getLineCrossMinLength() const -> double { return this->lineCrossMinLength; }
+
+void Settings::setLineCrossMinLength(double d) {
+    if (this->lineCrossMinLength == d) {
+        return;
+    }
+
+    this->lineCrossMinLength = d;
+    save();
+}
+
+auto Settings::getSplineAlignmentSnapTolerancePx() const -> double { return this->splineAlignmentSnapTolerancePx; }
+
+void Settings::setSplineAlignmentSnapTolerancePx(double d) {
+    if (this->splineAlignmentSnapTolerancePx == d) {
+        return;
+    }
+
+    this->splineAlignmentSnapTolerancePx = d;
+    save();
+}
+
+auto Settings::getDiagonalSnapTolerancePx() const -> double { return this->diagonalSnapTolerancePx; }
+
+void Settings::setDiagonalSnapTolerancePx(double d) {
+    if (this->diagonalSnapTolerancePx == d) {
+        return;
+    }
+
+    this->diagonalSnapTolerancePx = d;
+    save();
+}
+
+auto Settings::getPerpendicularCrossBoostFactor() const -> double { return this->perpendicularCrossBoostFactor; }
+
+void Settings::setPerpendicularCrossBoostFactor(double d) {
+    if (this->perpendicularCrossBoostFactor == d) {
+        return;
+    }
+
+    this->perpendicularCrossBoostFactor = d;
+    save();
+}
+
+auto Settings::getLineEndAnchorToleranceFactor() const -> double { return this->lineEndAnchorToleranceFactor; }
+
+void Settings::setLineEndAnchorToleranceFactor(double d) {
+    if (this->lineEndAnchorToleranceFactor == d) {
+        return;
+    }
+
+    this->lineEndAnchorToleranceFactor = d;
+    save();
+}
+
+auto Settings::getSmallMarkMaxLength() const -> double { return this->smallMarkMaxLength; }
+
+void Settings::setSmallMarkMaxLength(double d) {
+    if (this->smallMarkMaxLength == d) {
+        return;
+    }
+
+    this->smallMarkMaxLength = d;
     save();
 }
 
@@ -2430,26 +2744,31 @@ auto Settings::getDeviceClassForDevice(const string& deviceName, GdkInputSource 
 
     InputDeviceTypeOption deviceType = InputDeviceTypeOption::Disabled;
     switch (deviceSource) {
+#if GDK_MAJOR_VERSION == 3
         case GDK_SOURCE_CURSOR:
-#if (GDK_MAJOR_VERSION >= 3 && GDK_MINOR_VERSION >= 22)
-        case GDK_SOURCE_TABLET_PAD:
 #endif
+        case GDK_SOURCE_TABLET_PAD:
         case GDK_SOURCE_KEYBOARD:
             deviceType = InputDeviceTypeOption::Disabled;
             break;
         case GDK_SOURCE_MOUSE:
         case GDK_SOURCE_TOUCHPAD:
-#if (GDK_MAJOR_VERSION >= 3 && GDK_MINOR_VERSION >= 22)
         case GDK_SOURCE_TRACKPOINT:
-#endif
             deviceType = InputDeviceTypeOption::Mouse;
             break;
         case GDK_SOURCE_PEN:
             deviceType = InputDeviceTypeOption::Pen;
             break;
+#if GDK_MAJOR_VERSION == 3
         case GDK_SOURCE_ERASER:
             deviceType = InputDeviceTypeOption::Eraser;
             break;
+#endif
+        // Todo(gtk4): GDK_SOURCE_ERASER is gone - GTK4 reports the eraser end of a stylus as a
+        // GDK_SOURCE_PEN device with a per-event GdkDeviceTool of type GDK_DEVICE_TOOL_TYPE_ERASER
+        // rather than as a distinct input source. Per-device auto-classification (this function)
+        // can no longer tell eraser and pen apart by source alone; falls back to InputDeviceTypeOption::Pen
+        // here until eraser detection is redone per-event (see InputEvents.cpp).
         case GDK_SOURCE_TOUCHSCREEN:
             deviceType = InputDeviceTypeOption::Touchscreen;
             break;

@@ -25,8 +25,17 @@ class UndoRedoHandler;
 
 class EraseHandler {
 public:
+    // LegacyRedrawable is deprecated but EraseHandler still relies on it; suppress the warning at
+    // this specific, known usage rather than change EraseHandler's behavior.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     EraseHandler(UndoRedoHandler* undo, Document* doc, const PageRef& page, ToolHandler* handler,
                  LegacyRedrawable* view);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     virtual ~EraseHandler();
 
 public:
@@ -39,7 +48,14 @@ private:
 private:
     PageRef page;
     ToolHandler* handler;
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     LegacyRedrawable* view;
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     Document* doc;
     UndoRedoHandler* undo;
 

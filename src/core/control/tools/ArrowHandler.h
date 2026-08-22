@@ -25,6 +25,8 @@ public:
     ArrowHandler(Control* control, const PageRef& page, bool doubleEnded);
     ~ArrowHandler() override;
 
+    ArrowKind getArrowKind() const override { return doubleEnded ? ArrowKind::DOUBLE : ArrowKind::SINGLE; }
+
 private:
     auto createShape(bool isAltDown, bool isShiftDown, bool isControlDown)
             -> std::pair<std::vector<Point>, Range> override;

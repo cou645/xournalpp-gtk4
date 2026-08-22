@@ -11,6 +11,8 @@
 #include "gui/dialog/PageTemplateDialog.h"
 #include "model/PageType.h"  // for PageType
 #include "util/Assert.h"
+#include "util/GtkUtil.h"  // for setToggleButtonUnreleasable
+#include "util/gtk4_helper.h"
 #include "util/raii/GVariantSPtr.h"
 
 namespace {
@@ -18,6 +20,7 @@ static constexpr auto PAGE_TYPES_PER_ROW = 4;
 static constexpr auto G_ACTION_NAMESPACE = "popover";
 static constexpr auto SELECTION_ACTION_NAME = "select-page-type-template";
 
+#if GTK_MAJOR_VERSION == 3
 GtkWidget* createPreviewGrid(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes,
                              const std::string_view& prefixedActionName) {
     /*
@@ -51,6 +54,43 @@ GtkWidget* createPreviewGrid(const std::vector<std::unique_ptr<PageTypeInfo>>& p
     }
     return GTK_WIDGET(gtkMenu);
 }
+#else
+// The GTK3 GtkMenu-based version above worked around a GTK3-only bug (GtkPopover gets cropped to
+// its dialog's window); GTK4 popovers don't have that restriction, so this is a real GtkGrid of
+// toggle buttons wrapped in a GtkPopover, following the same pattern as (the file-local, so not
+// directly reusable) PageTypeSelectionPopover::createPreviewGrid.
+GtkWidget* createPreviewGrid(const std::vector<std::unique_ptr<PageTypeInfo>>& pageTypes,
+                             const std::string_view& prefixedActionName) {
+    GtkGrid* grid = GTK_GRID(gtk_grid_new());
+    gtk_grid_set_column_homogeneous(grid, true);
+    gtk_grid_set_row_homogeneous(grid, true);
+    gtk_grid_set_column_spacing(grid, 10);
+    gtk_grid_set_row_spacing(grid, 10);
+
+    size_t n = 0;
+    unsigned int gridX = 0;
+    unsigned int gridY = 0;
+
+    for (const auto& pageInfo: pageTypes) {
+        // Special page types do not get a preview
+        xoj_assert(!pageInfo->page.isSpecial());
+        auto* entry = gtk_toggle_button_new();
+        GtkWidget* preview = xoj::helper::createPreviewImage(pageInfo->page);
+        gtk_widget_set_tooltip_text(preview, pageInfo->name.c_str());
+        gtk_button_set_child(GTK_BUTTON(entry), preview);
+        gtk_actionable_set_action_name(GTK_ACTIONABLE(entry), prefixedActionName.data());
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(entry), xoj::util::makeGVariantSPtr(n++).get());
+        xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(entry));
+        if (gridX >= PAGE_TYPES_PER_ROW) {
+            gridX = 0;
+            gridY++;
+        }
+        gtk_grid_attach(grid, entry, gridX, gridY, 1, 1);
+        gridX++;
+    }
+    return GTK_WIDGET(grid);
+}
+#endif
 };  // namespace
 
 
@@ -72,9 +112,16 @@ xoj::util::WidgetSPtr PageTypeSelectionPopoverGridOnly::createPopover() {
     prefixedActionName += ".";
     prefixedActionName += SELECTION_ACTION_NAME;
 
+#if GTK_MAJOR_VERSION == 3
     xoj::util::WidgetSPtr popover(createPreviewGrid(types->getPageTypes(), prefixedActionName), xoj::util::adopt);
     gtk_widget_show_all(popover.get());
     return popover;
+#else
+    GtkWidget* grid = createPreviewGrid(types->getPageTypes(), prefixedActionName);
+    GtkWidget* popover = gtk_popover_new();
+    gtk_popover_set_child(GTK_POPOVER(popover), grid);
+    return xoj::util::WidgetSPtr(popover, xoj::util::adopt);
+#endif
 }
 
 void PageTypeSelectionPopoverGridOnly::entrySelected(const PageTypeInfo* info) {

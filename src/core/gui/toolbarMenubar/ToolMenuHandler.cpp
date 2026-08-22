@@ -88,10 +88,16 @@ ToolMenuHandler::~ToolMenuHandler() = default;
 void ToolMenuHandler::freeDynamicToolbarItems() { this->toolbarColorItems.clear(); }
 
 void ToolMenuHandler::unloadToolbar(GtkWidget* toolbar) {
+#if GTK_MAJOR_VERSION == 3
     for (int i = gtk_toolbar_get_n_items(GTK_TOOLBAR(toolbar)) - 1; i >= 0; i--) {
         GtkToolItem* tbItem = gtk_toolbar_get_nth_item(GTK_TOOLBAR(toolbar), i);
         gtk_container_remove(GTK_CONTAINER(toolbar), GTK_WIDGET(tbItem));
     }
+#else
+    while (GtkWidget* child = gtk_widget_get_first_child(toolbar)) {
+        gtk_box_remove(GTK_BOX(toolbar), child);
+    }
+#endif
 
     gtk_widget_hide(toolbar);
 }
@@ -115,23 +121,39 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                 }
 
                 if (name == "SEPARATOR") {
+#if GTK_MAJOR_VERSION == 3
                     GtkToolItem* it = gtk_separator_tool_item_new();
                     gtk_widget_show(GTK_WIDGET(it));
                     gtk_toolbar_insert(GTK_TOOLBAR(toolbar), it, -1);
-
-                    ToolitemDragDrop::attachMetadata(GTK_WIDGET(it), dataItem.getId(), TOOL_ITEM_SEPARATOR);
+                    GtkWidget* sep = GTK_WIDGET(it);
+#else
+                    // A toolbar's own separators run perpendicular to it, same as GTK3's default.
+                    GtkWidget* sep =
+                            gtk_separator_new(horizontal ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+                    gtk_box_append(GTK_BOX(toolbar), sep);
+#endif
+                    ToolitemDragDrop::attachMetadata(sep, dataItem.getId(), TOOL_ITEM_SEPARATOR);
 
                     continue;
                 }
 
                 if (name == "SPACER") {
+#if GTK_MAJOR_VERSION == 3
                     GtkToolItem* toolItem = gtk_separator_tool_item_new();
                     gtk_separator_tool_item_set_draw(GTK_SEPARATOR_TOOL_ITEM(toolItem), false);
                     gtk_tool_item_set_expand(toolItem, true);
                     gtk_widget_show(GTK_WIDGET(toolItem));
                     gtk_toolbar_insert(GTK_TOOLBAR(toolbar), toolItem, -1);
-
-                    ToolitemDragDrop::attachMetadata(GTK_WIDGET(toolItem), dataItem.getId(), TOOL_ITEM_SPACER);
+                    GtkWidget* spacer = GTK_WIDGET(toolItem);
+#else
+                    // An empty, undrawn, expanding box - the GtkBox equivalent of a non-drawing,
+                    // expanding GtkSeparatorToolItem.
+                    GtkWidget* spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+                    gtk_widget_set_hexpand(spacer, horizontal);
+                    gtk_widget_set_vexpand(spacer, !horizontal);
+                    gtk_box_append(GTK_BOX(toolbar), spacer);
+#endif
+                    ToolitemDragDrop::attachMetadata(spacer, dataItem.getId(), TOOL_ITEM_SPACER);
 
                     continue;
                 }
@@ -152,7 +174,11 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                             this->toolbarColorItems.emplace_back(std::make_unique<ColorToolItem>(namedColor, recolor));
 
                     auto it = item->createToolItem(horizontal);
+#if GTK_MAJOR_VERSION == 3
                     gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
+#else
+                    gtk_box_append(GTK_BOX(toolbar), it.get());
+#endif
 
                     ToolitemDragDrop::attachMetadataColor(it.get(), dataItem.getId(), paletteIndex, item.get());
 
@@ -164,7 +190,11 @@ void ToolMenuHandler::load(const ToolbarData* d, GtkWidget* toolbar, const char*
                     if (name == item->getId()) {
                         count++;
                         auto it = item->createToolItem(horizontal);
+#if GTK_MAJOR_VERSION == 3
                         gtk_toolbar_insert(GTK_TOOLBAR(toolbar), GTK_TOOL_ITEM(it.get()), -1);
+#else
+                        gtk_box_append(GTK_BOX(toolbar), it.get());
+#endif
 
                         ToolitemDragDrop::attachMetadata(it.get(), dataItem.getId(), item.get());
 
@@ -378,6 +408,24 @@ void ToolMenuHandler::initToolItems() {
                                                     {_("dashed"), iconName("line-style-dash"), "dash"},
                                                     {_("dash-/ dotted"), iconName("line-style-dash-dot"), "dashdot"},
                                                     {_("dotted"), iconName("line-style-dot"), "dot"}});
+    // Patch #11: clicking a line style entry that is already the selected object's current style
+    // doesn't otherwise do anything - see StylePopoverFactory::onForceClick's own comment for why.
+    this->penLineStylePopover->onForceClick = [ctrl = this->control](GVariant* target) {
+        if (target == nullptr) {
+            return;
+        }
+        auto action = ctrl->getActionDatabase()->getAction(Action::TOOL_PEN_LINE_STYLE);
+        if (!action) {
+            return;
+        }
+        xoj::util::GVariantSPtr currentState(g_action_get_state(G_ACTION(action.get())), xoj::util::adopt);
+        if (currentState && g_variant_equal(currentState.get(), target)) {
+            // Patch #11: forceLineStyleOnSelection(), not setLineStyle() - re-clicking an already
+            // active style must only ever affect the selected object, never the pen tool's own style
+            // for future new strokes.
+            ctrl->forceLineStyleOnSelection(g_variant_get_string(target, nullptr));
+        }
+    };
     emplaceCustomItemWithTargetAndMenu("PEN", Cat::TOOLS, Action::SELECT_TOOL, TOOL_PEN, "tool-pencil", _("Pen"),
                                        this->penLineStylePopover.get());
 

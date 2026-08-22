@@ -49,6 +49,7 @@ public:
     void setCopyCutEnabled(bool enabled);
 
 private:
+#if GTK_MAJOR_VERSION == 3
     static void ownerChangedCallback(GtkClipboard* clip, GdkEvent* event, ClipboardHandler* handler);
     void clipboardUpdated(GdkAtom atom);
     static void receivedClipboardContents(GtkClipboard* clipboard, GtkSelectionData* selectionData,
@@ -59,10 +60,24 @@ private:
     static void pasteClipboardImage(GtkClipboard* clipboard, GdkPixbuf* pixbuf, ClipboardHandler* handler);
 
     static void pasteClipboardText(GtkClipboard* clipboard, const gchar* text, ClipboardHandler* handler);
+#else
+    // GdkClipboard::formats is always current (no async TARGETS round-trip needed to learn what's
+    // on the clipboard - only to read the actual data, once we know we want a specific format).
+    static void ownerChangedCallback(GdkClipboard* clip, ClipboardHandler* handler);
+    void clipboardUpdated();
+
+    static void pasteClipboardContents(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler);
+    static void pasteClipboardImage(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler);
+    static void pasteClipboardText(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler);
+#endif
 
 private:
     ClipboardListener* listener = nullptr;
+#if GTK_MAJOR_VERSION == 3
     GtkClipboard* clipboard = nullptr;
+#else
+    GdkClipboard* clipboard = nullptr;
+#endif
     gulong handlerId = std::numeric_limits<gulong>::max();
 
     EditSelection* selection = nullptr;

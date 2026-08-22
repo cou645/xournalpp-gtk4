@@ -50,6 +50,7 @@ private:
 
 
 private:
+#if GTK_MAJOR_VERSION == 3
     static void dragDataReceived(GtkWidget* widget, GdkDragContext* dragContext, gint x, gint y, GtkSelectionData* data,
                                  guint info, guint time, ToolbarCustomizeDialog* dlg);
     static void toolbarDragLeafeCb(GtkToolbar* toolbar, GdkDragContext* context, guint time,
@@ -71,6 +72,28 @@ private:
     static void toolitemDragEndSeparator(GtkWidget* widget, GdkDragContext* context, void* unused);
     static void toolitemDragDataGetSeparator(GtkWidget* widget, GdkDragContext* context,
                                              GtkSelectionData* selection_data, guint info, guint time, void* unused);
+#else
+    // The notebook (drop site): a tool item dropped here (from a live toolbar) is simply
+    // discarded, mirroring the GTK3 dragDataReceived's behavior of accepting-and-ignoring drops.
+    static gboolean dragDataReceived(GtkDropTarget* target, const GValue* value, double x, double y,
+                                     ToolbarCustomizeDialog* dlg);
+
+    static GdkContentProvider* toolitemDragPrepare(GtkDragSource* source, double x, double y, ToolItemDragData* data);
+    static void toolitemDragBegin(GtkDragSource* source, GdkDrag* drag, ToolItemDragData* data);
+    static void toolitemDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData, ToolItemDragData* data);
+
+    static GdkContentProvider* toolitemColorDragPrepare(GtkDragSource* source, double x, double y,
+                                                        ColorToolItemDragData* data);
+    static void toolitemColorDragBegin(GtkDragSource* source, GdkDrag* drag, ColorToolItemDragData* data);
+    static void toolitemColorDragEnd(GtkDragSource* source, GdkDrag* drag, gboolean deleteData,
+                                     ColorToolItemDragData* data);
+
+    static GdkContentProvider* toolitemDragPrepareSeparator(GtkDragSource* source, double x, double y,
+                                                            SeparatorData* data);
+    static void toolitemDragBeginSeparator(GtkDragSource* source, GdkDrag* drag, SeparatorData* data);
+    static void toolitemDragEndSeparator(GtkDragSource* source, GdkDrag* drag, gboolean deleteData,
+                                         SeparatorData* data);
+#endif
 
     // void freeIconview();
 

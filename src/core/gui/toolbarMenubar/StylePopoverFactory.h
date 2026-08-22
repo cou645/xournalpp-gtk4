@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <string>  // for string, allocator
+#include <functional>  // for function
+#include <string>      // for string, allocator
 #include <vector>
 
 #include <gtk/gtk.h>  // for GtkWidget
@@ -38,6 +39,13 @@ public:
     ~StylePopoverFactory() override = default;
 
     GtkWidget* createPopover() const override;
+
+    /// Patch #11: called on every click on an entry, in addition to the normal action/change-state
+    /// mechanism - even when the clicked entry is already the active one (in which case GTK's own
+    /// change-state signal never fires at all, so nothing else would otherwise happen). Left empty
+    /// (the default) for popovers that don't need this - see ToolMenuHandler.cpp for the line style
+    /// popover, the only current user.
+    std::function<void(GVariant*)> onForceClick;
 
 private:
     std::vector<Entry> entries;

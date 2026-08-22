@@ -50,12 +50,22 @@ SidebarPreviewBase::SidebarPreviewBase(Control* control, const char* menuId, con
 
     Builder builder(control->getGladeSearchPath(), XML_FILE);
     GMenuModel* menu = G_MENU_MODEL(builder.get<GObject>(menuId));
+#if GTK_MAJOR_VERSION == 3
     contextMenu.reset(GTK_MENU(gtk_menu_new_from_model(menu)), xoj::util::adopt);
     gtk_menu_attach_to_widget(contextMenu.get(), mainBox.get(), nullptr);
+#else
+    // gtk_popover_menu_new_from_model() is provided by gtk4_helper.h under GTK3 too (backed by
+    // gtk_popover_new_from_model()), so this call is the same on both versions - only the stored
+    // type and the popup mechanics below differ.
+    contextMenu.reset(GTK_POPOVER(gtk_popover_menu_new_from_model(menu)), xoj::util::adopt);
+    gtk_widget_set_parent(GTK_WIDGET(contextMenu.get()), mainBox.get());
+#endif
 
     gtk_box_append(GTK_BOX(mainBox.get()), builder.get(toolbarId));
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(mainBox.get());
+#endif
 }
 
 SidebarPreviewBase::~SidebarPreviewBase() { this->control->removeChangedDocumentListener(this); }
@@ -147,6 +157,18 @@ void SidebarPreviewBase::pageDeleted(size_t page) {}
 
 void SidebarPreviewBase::pageInserted(size_t page) {}
 
+#if GTK_MAJOR_VERSION == 3
 void SidebarPreviewBase::openPreviewContextMenu(GdkEvent* currentEvent) {
     gtk_menu_popup_at_pointer(contextMenu.get(), currentEvent);
 }
+#else
+void SidebarPreviewBase::openPreviewContextMenu(GtkWidget* sourceWidget, double x, double y) {
+    graphene_point_t point = GRAPHENE_POINT_INIT(static_cast<float>(x), static_cast<float>(y));
+    graphene_point_t out{};
+    gtk_widget_compute_point(sourceWidget, mainBox.get(), &point, &out);
+
+    GdkRectangle rect{static_cast<int>(out.x), static_cast<int>(out.y), 1, 1};
+    gtk_popover_set_pointing_to(contextMenu.get(), &rect);
+    gtk_popover_popup(contextMenu.get());
+}
+#endif

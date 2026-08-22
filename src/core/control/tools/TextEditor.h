@@ -22,6 +22,7 @@
 #include "model/PageRef.h"  // for PageRef
 #include "util/Color.h"     // for Color
 #include "util/Range.h"
+#include "util/Rectangle.h"
 #include "util/raii/CStringWrapper.h"
 #include "util/raii/GObjectSPtr.h"
 #include "util/raii/GSourceURef.h"
@@ -114,6 +115,21 @@ private:
     Range computeBoundingBox() const;
     void repaintEditor(bool sizeChanged = true);
 
+    /// Patch 12.1: repositions textElement so its (freshly measured) bounding box is centered within
+    /// tableCellBounds - a no-op if !tableMode. Called from repaintEditor() whenever the content's
+    /// size may have changed.
+    void recenterInTableCell();
+
+    /// Patch 12.2: shrinks the font (down to a 6pt floor) if the text currently overflows
+    /// tableCellBounds, or grows it back towards tableModeOriginalFontSize if there is room to do so
+    /// - a no-op if !tableMode. Called from repaintEditor(), before recenterInTableCell().
+    void adjustTableModeFontSize();
+
+    /// Patch 12.3: see the .cpp file for the full explanation - returns true if the current text was
+    /// deselected and editing switched to an adjacent table cell (in which case `this` must not be
+    /// touched again by the caller).
+    bool tryNavigateToAdjacentCell(int dx, int dy);
+
     /**
      * @brief Compute the cursor's location
      * @return The bounding box of the cursor, in TextBox coordinates (i.e relative to the text box upper left corner)
@@ -126,7 +142,11 @@ private:
     void repaintCursorAfterChange();
     void resetImContext();
 
+#if GTK_MAJOR_VERSION == 3
     static void bufferPasteDoneCallback(GtkTextBuffer* buffer, GtkClipboard* clipboard, TextEditor* te);
+#else
+    static void bufferPasteDoneCallback(GtkTextBuffer* buffer, GdkClipboard* clipboard, TextEditor* te);
+#endif
 
     static void iMCommitCallback(GtkIMContext* context, const gchar* str, TextEditor* te);
     static void iMPreeditChangedCallback(GtkIMContext* context, TextEditor* te);
@@ -203,6 +223,19 @@ private:
     bool mouseDown = false;
     bool cursorOverwrite = false;
     bool cursorVisible = false;
+
+    /**
+     * @brief Patch 12.1 ("table writing assist"): true if this text was created inside a detected
+     * table cell (at least 3 of its 4 sides bounded by thin, straight strokes) - see
+     * detectTableCell() in TextEditor.cpp. When true, the text is kept horizontally and vertically
+     * centered within tableCellBounds as its content changes (see repaintEditor()).
+     */
+    bool tableMode = false;
+    /// The detected cell's bounding rectangle (document coordinates) - only meaningful if tableMode.
+    xoj::util::Rectangle<double> tableCellBounds;
+    /// The font size textElement had right when tableMode was determined (i.e. before any automatic
+    /// shrinking) - used by the (future) dynamic shrink/grow-back logic, patch 12.2.
+    double tableModeOriginalFontSize = 0;
 
     // In a blinking period, how much time is the cursor visible vs not visible
     static constexpr unsigned int CURSOR_ON_MULTIPLIER = 2;

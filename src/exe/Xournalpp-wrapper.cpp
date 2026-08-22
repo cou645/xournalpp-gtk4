@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
@@ -24,6 +25,7 @@
 // clang-format on
 #endif
 
+#include "util/GtkUtil.h"  // for addKeyActivatesWidget
 #include "util/PathUtil.h"
 #include "util/VersionInfo.h"
 #include "util/XojMsgBox.h"
@@ -71,7 +73,9 @@ static std::string makeCrashReportURL() {
 #endif
 
     str << "&version=" << escape(xoj::util::getXournalppVersion()).get();
-    str << "&gtk=" << gtk_major_version << "." << gtk_minor_version << "." << gtk_micro_version;
+    // GTK4 drops the extern gtk_major_version/minor/micro_version globals in favor of runtime
+    // getter functions.
+    str << "&gtk=" << gtk_get_major_version() << "." << gtk_get_minor_version() << "." << gtk_get_micro_version();
 
     return str.str();
 }
@@ -96,6 +100,11 @@ static void activate(GtkApplication* app, std::string* str) {
     g_signal_connect_object(gtk_builder_get_object(builder.get(), "closeBtn"), "clicked",
                             G_CALLBACK(+[](GtkButton* btn, gpointer w) { gtk_window_close(GTK_WINDOW(w)); }), window,
                             GConnectFlags(0));
+    // GTK4 Builder XML drops the <accelerator> tag (crashDialog.glade used it to bind Escape to
+    // closeBtn's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(GTK_WINDOW(window),
+                                          GTK_WIDGET(gtk_builder_get_object(builder.get(), "closeBtn")),
+                                          GDK_KEY_Escape);
     g_signal_connect_object(gtk_builder_get_object(builder.get(), "reportBtn"), "clicked",
                             G_CALLBACK(+[](GtkButton* btn, gpointer w) {
                                 XojMsgBox::openURL(GTK_WINDOW(w), makeCrashReportURL().c_str());

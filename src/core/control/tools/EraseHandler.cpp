@@ -23,6 +23,10 @@
 #include "util/Range.h"                   // for Range
 #include "util/SmallVector.h"             // for SmallVector
 
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
 EraseHandler::EraseHandler(UndoRedoHandler* undo, Document* doc, const PageRef& page, ToolHandler* handler,
                            LegacyRedrawable* view):
         page(page),
@@ -33,6 +37,10 @@ EraseHandler::EraseHandler(UndoRedoHandler* undo, Document* doc, const PageRef& 
         eraseDeleteUndoAction(nullptr),
         eraseUndoAction(nullptr),
         halfEraserSize(0) {}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
 EraseHandler::~EraseHandler() {
     if (this->eraseDeleteUndoAction) {

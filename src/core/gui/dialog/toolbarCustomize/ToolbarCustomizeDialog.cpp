@@ -6,6 +6,7 @@
 #include <vector>   // for vector
 
 #include <gdk-pixbuf/gdk-pixbuf.h>  // for GdkPixbuf
+#include <gdk/gdkkeysyms.h>         // for GDK_KEY_Escape
 #include <glib-object.h>            // for G_CALLBACK
 
 #include "control/Control.h"            // for Control
@@ -22,6 +23,7 @@
 #include "util/Color.h"                                     // for Color
 #include "util/EnumIndexedArray.h"
 #include "util/GListView.h"   // for GListView
+#include "util/GtkUtil.h"     // for addKeyActivatesWidget
 #include "util/NamedColor.h"  // for NamedColor
 #include "util/gtk4_helper.h"
 #include "util/i18n.h"  // for _
@@ -41,13 +43,22 @@ struct ToolbarCustomizeDialog::ToolItemDragData {
     ToolbarCustomizeDialog* dlg;
     GtkWidget* icon;  ///< Currently must be an GtkImage
     AbstractToolItem* item;
-    xoj::util::WidgetSPtr ebox;
+    xoj::util::WidgetSPtr ebox;  ///< GTK4: a plain GtkBox, not literally a GtkEventBox anymore.
+#if GTK_MAJOR_VERSION != 3
+    // GdkContentProvider only carries the raw pointer value (G_TYPE_POINTER), so the pointee must
+    // outlive the drag; keep it here from "prepare" through "drag-end" rather than let it dangle
+    // once the GTK3-style unique_ptr temporary that produced it would have gone out of scope.
+    mutable std::unique_ptr<ToolItemDragDropData> pendingDrag;
+#endif
 };
 
 struct ToolbarCustomizeDialog::ColorToolItemDragData {
     ToolbarCustomizeDialog* dlg;
     size_t paletteColorIndex;
     xoj::util::WidgetSPtr ebox;
+#if GTK_MAJOR_VERSION != 3
+    mutable std::unique_ptr<ToolItemDragDropData> pendingDrag;
+#endif
 };
 
 // Separator and spacer
@@ -55,6 +66,9 @@ struct ToolbarCustomizeDialog::SeparatorData {
     ToolItemType type;
     SeparatorType separator;
     const char* label;
+#if GTK_MAJOR_VERSION != 3
+    mutable std::unique_ptr<ToolItemDragDropData> pendingDrag;
+#endif
 };
 
 std::array<ToolbarCustomizeDialog::SeparatorData, 2> ToolbarCustomizeDialog::separators = {
@@ -116,6 +130,7 @@ ToolbarCustomizeDialog::ToolbarCustomizeDialog(GladeSearchpath* gladeSearchPath,
         gtk_box_append(box, ToolbarSeparatorImage::newImage(data.separator));
         gtk_box_append(box, gtk_label_new(data.label));
 
+#if GTK_MAJOR_VERSION == 3
         GtkWidget* ebox = gtk_event_box_new();
         gtk_container_add(GTK_CONTAINER(ebox), GTK_WIDGET(box));
         gtk_widget_show_all(ebox);
@@ -127,12 +142,21 @@ ToolbarCustomizeDialog::ToolbarCustomizeDialog(GladeSearchpath* gladeSearchPath,
         g_signal_connect(ebox, "drag-begin", G_CALLBACK(toolitemDragBeginSeparator), &data);
         g_signal_connect(ebox, "drag-end", G_CALLBACK(toolitemDragEndSeparator), &data);
         g_signal_connect(ebox, "drag-data-get", G_CALLBACK(toolitemDragDataGetSeparator), &data);
+#else
+        // No GtkEventBox in GTK4 - any widget can host a drag controller directly.
+        GtkWidget* ebox = GTK_WIDGET(box);
+        GtkDragSource* source = ToolbarDragDropHelper::addDragSource(ebox);
+        g_signal_connect(source, "prepare", G_CALLBACK(toolitemDragPrepareSeparator), &data);
+        g_signal_connect(source, "drag-begin", G_CALLBACK(toolitemDragBeginSeparator), &data);
+        g_signal_connect(source, "drag-end", G_CALLBACK(toolitemDragEndSeparator), &data);
+#endif
 
         addEntry(ebox, Cat::SEPARATORS);
     }
 
     GtkWidget* target = GTK_WIDGET(notebook);  // builder.get("viewport1");
     // prepare drag & drop
+#if GTK_MAJOR_VERSION == 3
     gtk_drag_dest_set(target, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_MOVE);
     ToolbarDragDropHelper::dragDestAddToolbar(target);
 
@@ -141,10 +165,27 @@ ToolbarCustomizeDialog::ToolbarCustomizeDialog(GladeSearchpath* gladeSearchPath,
     g_signal_connect_swapped(builder.get("btClose"), "clicked", G_CALLBACK(gtk_window_close), window.get());
     g_signal_connect_swapped(window.get(), "delete-event",
                              G_CALLBACK(+[](ToolbarDragDropHandler* h) { h->toolbarConfigDialogClosed(); }), handler);
+#else
+    GtkDropTarget* dropTarget = ToolbarDragDropHelper::addDropTarget(target);
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(dragDataReceived), this);
+
+    g_signal_connect_swapped(builder.get("btClose"), "clicked", G_CALLBACK(gtk_window_close), window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (toolbarCustomizeDialog.glade used it to bind
+    // Escape to btClose's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(window.get(), builder.get("btClose"), GDK_KEY_Escape);
+    // GTK4 replaces GtkWidget's "delete-event" with GtkWindow's "close-request" (returning
+    // GDK_EVENT_PROPAGATE/false lets the close proceed, same effect as the old handler).
+    g_signal_connect_swapped(window.get(), "close-request", G_CALLBACK(+[](ToolbarDragDropHandler* h) -> gboolean {
+                                 h->toolbarConfigDialogClosed();
+                                 return false;
+                             }),
+                             handler);
+#endif
 }
 
 ToolbarCustomizeDialog::~ToolbarCustomizeDialog() = default;
 
+#if GTK_MAJOR_VERSION == 3
 void ToolbarCustomizeDialog::toolitemDragBeginSeparator(GtkWidget* widget, GdkDragContext* context, void* data) {
     SeparatorData* sepData = static_cast<SeparatorData*>(data);
     ToolItemDragCurrentData::setData(sepData->type, -1, nullptr);
@@ -229,7 +270,79 @@ void ToolbarCustomizeDialog::toolitemColorDragDataGet(GtkWidget* widget, GdkDrag
     gtk_selection_data_set(selection_data, ToolbarDragDropHelper::atomToolItem, 0,
                            reinterpret_cast<const guchar*>(it.get()), sizeof(ToolItemDragDropData));
 }
+#else
+GdkContentProvider* ToolbarCustomizeDialog::toolitemDragPrepareSeparator(GtkDragSource*, double, double,
+                                                                        SeparatorData* data) {
+    data->pendingDrag = ToolitemDragDrop::ToolItemDragDropData_new(nullptr);
+    data->pendingDrag->type = data->type;
+    return gdk_content_provider_new_typed(ToolbarDragDropHelper::toolItemGType, data->pendingDrag.get());
+}
 
+void ToolbarCustomizeDialog::toolitemDragBeginSeparator(GtkDragSource* source, GdkDrag*, SeparatorData* data) {
+    ToolItemDragCurrentData::setData(data->type, -1, nullptr);
+    GdkPixbuf* pixbuf = ToolbarSeparatorImage::getNewToolPixbuf(data->separator);
+    ToolbarDragDropHelper::setDragIconFromPixbuf(source, pixbuf);
+    g_object_unref(pixbuf);
+}
+
+void ToolbarCustomizeDialog::toolitemDragEndSeparator(GtkDragSource*, GdkDrag*, gboolean, SeparatorData* data) {
+    ToolItemDragCurrentData::clearData();
+    data->pendingDrag.reset();
+}
+
+/**
+ * Drag a Toolitem from dialog
+ */
+GdkContentProvider* ToolbarCustomizeDialog::toolitemDragPrepare(GtkDragSource*, double, double,
+                                                                ToolItemDragData* data) {
+    data->pendingDrag = ToolitemDragDrop::ToolItemDragDropData_new(data->item);
+    return gdk_content_provider_new_typed(ToolbarDragDropHelper::toolItemGType, data->pendingDrag.get());
+}
+
+void ToolbarCustomizeDialog::toolitemDragBegin(GtkDragSource* source, GdkDrag*, ToolItemDragData* data) {
+    ToolItemDragCurrentData::setData(TOOL_ITEM_ITEM, -1, data->item);
+    if (data->icon) {
+        ToolbarDragDropHelper::setDragIconFromWidget(source, data->icon);
+    }
+}
+
+/**
+ * Drag a Toolitem from dialog STOPPED
+ */
+void ToolbarCustomizeDialog::toolitemDragEnd(GtkDragSource*, GdkDrag*, gboolean, ToolItemDragData* data) {
+    ToolItemDragCurrentData::clearData();
+    data->pendingDrag.reset();
+}
+
+/**
+ * Drag a ColorToolitem from dialog
+ */
+GdkContentProvider* ToolbarCustomizeDialog::toolitemColorDragPrepare(GtkDragSource*, double, double,
+                                                                     ColorToolItemDragData* data) {
+    data->pendingDrag = ToolitemDragDrop::ToolItemDragDropData_new(nullptr);
+    data->pendingDrag->type = TOOL_ITEM_COLOR;
+    data->pendingDrag->paletteColorIndex = data->paletteColorIndex;
+    return gdk_content_provider_new_typed(ToolbarDragDropHelper::toolItemGType, data->pendingDrag.get());
+}
+
+void ToolbarCustomizeDialog::toolitemColorDragBegin(GtkDragSource* source, GdkDrag*, ColorToolItemDragData* data) {
+    ToolItemDragCurrentData::setDataColor(-1, data->paletteColorIndex);
+
+    auto namedColor = data->dlg->palette.getColorAt(data->paletteColorIndex);
+    auto image = ColorIcon::newGdkPixbuf(namedColor.getColor(), 16, true);
+    ToolbarDragDropHelper::setDragIconFromPixbuf(source, image.get());
+}
+
+/**
+ * Drag a ColorToolitem from dialog STOPPED
+ */
+void ToolbarCustomizeDialog::toolitemColorDragEnd(GtkDragSource*, GdkDrag*, gboolean, ColorToolItemDragData* data) {
+    ToolItemDragCurrentData::clearData();
+    data->pendingDrag.reset();
+}
+#endif
+
+#if GTK_MAJOR_VERSION == 3
 /**
  * A tool item was dragged to the dialog
  */
@@ -246,6 +359,18 @@ void ToolbarCustomizeDialog::dragDataReceived(GtkWidget* widget, GdkDragContext*
 
     gtk_drag_finish(dragContext, true, false, time);
 }
+#else
+/**
+ * A tool item was dragged to the dialog - accept and discard it, same as the GTK3 behavior above
+ * (the picker is a fixed catalog, not a live toolbar, so there's nothing to actually insert).
+ */
+gboolean ToolbarCustomizeDialog::dragDataReceived(GtkDropTarget*, const GValue* value, double, double,
+                                                  ToolbarCustomizeDialog*) {
+    auto* d = static_cast<const ToolItemDragDropData*>(g_value_get_pointer(value));
+    g_return_val_if_fail(ToolitemDragDrop::checkToolItemDragDropData(d), false);
+    return true;
+}
+#endif
 
 /**
  * builds up the icon list
@@ -264,9 +389,13 @@ auto ToolbarCustomizeDialog::buildToolDataVector(const std::vector<std::unique_p
         gtk_box_append(box, icon);
         gtk_box_append(box, gtk_label_new(name.c_str()));
 
+#if GTK_MAJOR_VERSION == 3
         GtkWidget* ebox = gtk_event_box_new();
         gtk_container_add(GTK_CONTAINER(ebox), GTK_WIDGET(box));
         gtk_widget_show_all(GTK_WIDGET(ebox));
+#else
+        GtkWidget* ebox = GTK_WIDGET(box);
+#endif
 
         auto& data = database.emplace_back();
         data.dlg = this;
@@ -275,12 +404,19 @@ auto ToolbarCustomizeDialog::buildToolDataVector(const std::vector<std::unique_p
         data.ebox.reset(ebox, xoj::util::adopt);
 
         // make ebox a drag source
+#if GTK_MAJOR_VERSION == 3
         gtk_drag_source_set(ebox, GDK_BUTTON1_MASK, &ToolbarDragDropHelper::dropTargetEntry, 1, GDK_ACTION_MOVE);
         ToolbarDragDropHelper::dragSourceAddToolbar(ebox);
 
         g_signal_connect(ebox, "drag-begin", G_CALLBACK(toolitemDragBegin), &data);
         g_signal_connect(ebox, "drag-end", G_CALLBACK(toolitemDragEnd), &data);
         g_signal_connect(ebox, "drag-data-get", G_CALLBACK(toolitemDragDataGet), &data);
+#else
+        GtkDragSource* source = ToolbarDragDropHelper::addDragSource(ebox);
+        g_signal_connect(source, "prepare", G_CALLBACK(toolitemDragPrepare), &data);
+        g_signal_connect(source, "drag-begin", G_CALLBACK(toolitemDragBegin), &data);
+        g_signal_connect(source, "drag-end", G_CALLBACK(toolitemDragEnd), &data);
+#endif
     }
     return database;
 }
@@ -297,6 +433,7 @@ auto ToolbarCustomizeDialog::buildColorDataVector(const Palette& palette) -> std
         gtk_box_append(box, ColorIcon::newGtkImage(namedColor.getColor(), 16, true));
         gtk_box_append(box, gtk_label_new(namedColor.getName().c_str()));
 
+#if GTK_MAJOR_VERSION == 3
         GtkWidget* ebox = gtk_event_box_new();
         gtk_container_add(GTK_CONTAINER(ebox), GTK_WIDGET(box));
         gtk_widget_show_all(GTK_WIDGET(ebox));
@@ -304,15 +441,25 @@ auto ToolbarCustomizeDialog::buildColorDataVector(const Palette& palette) -> std
         // make ebox a drag source
         gtk_drag_source_set(ebox, GDK_BUTTON1_MASK, &ToolbarDragDropHelper::dropTargetEntry, 1, GDK_ACTION_MOVE);
         ToolbarDragDropHelper::dragSourceAddToolbar(ebox);
+#else
+        GtkWidget* ebox = GTK_WIDGET(box);
+#endif
 
         auto& data = database.emplace_back();
         data.dlg = this;
         data.paletteColorIndex = paletteColorIndex;
         data.ebox.reset(ebox, xoj::util::ref);
 
+#if GTK_MAJOR_VERSION == 3
         g_signal_connect(ebox, "drag-begin", G_CALLBACK(toolitemColorDragBegin), &data);
         g_signal_connect(ebox, "drag-end", G_CALLBACK(toolitemColorDragEnd), &data);
         g_signal_connect(ebox, "drag-data-get", G_CALLBACK(toolitemColorDragDataGet), &data);
+#else
+        GtkDragSource* source = ToolbarDragDropHelper::addDragSource(ebox);
+        g_signal_connect(source, "prepare", G_CALLBACK(toolitemColorDragPrepare), &data);
+        g_signal_connect(source, "drag-begin", G_CALLBACK(toolitemColorDragBegin), &data);
+        g_signal_connect(source, "drag-end", G_CALLBACK(toolitemColorDragEnd), &data);
+#endif
     }
     return database;
 }
@@ -320,6 +467,12 @@ auto ToolbarCustomizeDialog::buildColorDataVector(const Palette& palette) -> std
 void ToolbarCustomizeDialog::show(GtkWindow* parent) {
     gtk_window_set_transient_for(this->window.get(), parent);
 
+#if GTK_MAJOR_VERSION == 3
     gtk_window_set_position(this->window.get(), GTK_WIN_POS_CENTER_ON_PARENT);
     gtk_widget_show_all(GTK_WIDGET(this->window.get()));
+#else
+    // GTK4 drops absolute window positioning (GTK_WIN_POS_CENTER_ON_PARENT) - the window manager
+    // is expected to place transient windows sensibly - and widgets are visible by default.
+    gtk_widget_show(GTK_WIDGET(this->window.get()));
+#endif
 }

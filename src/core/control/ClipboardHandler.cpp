@@ -6,8 +6,10 @@
 
 #include <cairo-svg.h>      // for cairo_svg_surface_c...
 #include <cairo.h>          // for cairo_create, cairo...
-#include <gdk/gdkpixbuf.h>  // for gdk_pixbuf_get_from_surface
 #include <glib-object.h>    // for g_object_unref, g_s...
+#if GTK_MAJOR_VERSION == 3
+#include <gdk/gdkpixbuf.h>  // for gdk_pixbuf_get_from_surface
+#endif
 
 #include "control/tools/EditSelection.h"          // for EditSelection
 #include "model/Element.h"                        // for Element, ELEMENT_TEXT
@@ -31,19 +33,28 @@ ClipboardHandler::ClipboardHandler(ClipboardListener* listener, GtkWidget* widge
     this->listener = listener;
     this->clipboard = gtk_widget_get_clipboard(widget);
 
-    this->handlerId = g_signal_connect(this->clipboard, "owner-change", G_CALLBACK(&ownerChangedCallback), this);
-
     this->listener->clipboardCutCopyEnabled(false);
 
+#if GTK_MAJOR_VERSION == 3
+    this->handlerId = g_signal_connect(this->clipboard, "owner-change", G_CALLBACK(&ownerChangedCallback), this);
     gtk_clipboard_request_contents(clipboard, gdk_atom_intern_static_string("TARGETS"),
                                    reinterpret_cast<GtkClipboardReceivedFunc>(receivedClipboardContents), this);
+#else
+    this->handlerId = g_signal_connect(this->clipboard, "changed", G_CALLBACK(&ownerChangedCallback), this);
+    this->clipboardUpdated();
+#endif
 }
 
 ClipboardHandler::~ClipboardHandler() { g_signal_handler_disconnect(this->clipboard, this->handlerId); }
 
+#if GTK_MAJOR_VERSION == 3
 static GdkAtom atomXournal = gdk_atom_intern_static_string("application/xournal");
+#else
+static constexpr auto MIME_XOURNAL = "application/xournal";
+#endif
 
 auto ClipboardHandler::paste() -> bool {
+#if GTK_MAJOR_VERSION == 3
     /* Request targets again, since the owner-change signal is not emitted on MacOS and under X11 with no XFIXES
      * extension. See https://docs.gtk.org/gdk3/struct.EventOwnerChange.html and
      * https://gitlab.gnome.org/GNOME/gtk/-/issues/1757 */
@@ -67,6 +78,30 @@ auto ClipboardHandler::paste() -> bool {
     }
 
     return false;
+#else
+    // GdkClipboard::formats is always current - re-derive containsText/Xournal/Image synchronously
+    // instead of the GTK3 round-trip through receivedClipboardContents.
+    this->clipboardUpdated();
+
+    if (this->containsXournal) {
+        const char* mimeTypes[] = {MIME_XOURNAL, nullptr};
+        gdk_clipboard_read_async(this->clipboard, mimeTypes, G_PRIORITY_DEFAULT, nullptr,
+                                 reinterpret_cast<GAsyncReadyCallback>(pasteClipboardContents), this);
+        return true;
+    }
+    if (this->containsText) {
+        gdk_clipboard_read_text_async(this->clipboard, nullptr,
+                                      reinterpret_cast<GAsyncReadyCallback>(pasteClipboardText), this);
+        return true;
+    }
+    if (this->containsImage) {
+        gdk_clipboard_read_texture_async(this->clipboard, nullptr,
+                                         reinterpret_cast<GAsyncReadyCallback>(pasteClipboardImage), this);
+        return true;
+    }
+
+    return false;
+#endif
 }
 
 auto ClipboardHandler::cut() -> bool {
@@ -83,6 +118,7 @@ auto ElementCompareFunc(const Element* a, const Element* b) -> bool {
     return (a->getY() - b->getY()) < 0;
 }
 
+#if GTK_MAJOR_VERSION == 3
 static GdkAtom atomSvg1 = gdk_atom_intern_static_string("image/svg");
 static GdkAtom atomSvg2 = gdk_atom_intern_static_string("image/svg+xml");
 
@@ -129,6 +165,9 @@ private:
     string svg;
     GString* str;
 };
+#else
+static constexpr auto MIME_SVG = "image/svg+xml";
+#endif
 
 static auto svgWriteFunction(GString* string, const unsigned char* data, unsigned int length) -> cairo_status_t {
     g_string_append_len(string, reinterpret_cast<const gchar*>(data), length);
@@ -189,7 +228,19 @@ auto ClipboardHandler::copy() -> bool {
 
     cairo_destroy(crPng);
 
+#if GTK_MAJOR_VERSION == 3
     GdkPixbuf* image = gdk_pixbuf_get_from_surface(surfacePng, 0, 0, width, height);
+#else
+    // gdk_pixbuf_get_from_surface()/<gdk/gdkpixbuf.h> don't exist under GTK4. Rather than guess at
+    // GdkMemoryTexture's raw pixel format/byte order, reuse the same "encode to memory" approach
+    // already used for SVG below, and let gdk_texture_new_from_bytes() decode the PNG itself.
+    GString* pngString = g_string_sized_new(1048576);  // 1MB
+    cairo_surface_write_to_png_stream(surfacePng, reinterpret_cast<cairo_write_func_t>(svgWriteFunction), pngString);
+    GBytes* pngBytes = g_bytes_new(pngString->str, pngString->len);
+    GdkTexture* texture = gdk_texture_new_from_bytes(pngBytes, nullptr);
+    g_bytes_unref(pngBytes);
+    g_string_free(pngString, true);
+#endif
 
     cairo_surface_destroy(surfacePng);
 
@@ -214,6 +265,7 @@ auto ClipboardHandler::copy() -> bool {
     // copy to clipboard
     /////////////////////////////////////////////////////////////////
 
+#if GTK_MAJOR_VERSION == 3
     GtkTargetList* list = gtk_target_list_new(nullptr, 0);
     GtkTargetEntry* targets = nullptr;
     int n_targets = 0;
@@ -241,6 +293,38 @@ auto ClipboardHandler::copy() -> bool {
     gtk_target_list_unref(list);
 
     g_string_free(svgString, true);
+#else
+    // Every format is already computed eagerly above (same as the GTK3 path), so we build one
+    // GdkContentProvider per format up front instead of GTK3's lazy get/clear-function callbacks.
+    std::vector<GdkContentProvider*> providers;
+
+    if (!text.empty()) {
+        providers.push_back(gdk_content_provider_new_typed(G_TYPE_STRING, text.c_str()));
+    }
+
+    // `texture` was already built directly from the cairo surface above.
+    providers.push_back(gdk_content_provider_new_typed(GDK_TYPE_TEXTURE, texture));
+    g_object_unref(texture);
+
+    GBytes* svgBytes = g_bytes_new(svgString->str, svgString->len);
+    providers.push_back(gdk_content_provider_new_for_bytes(MIME_SVG, svgBytes));
+    g_bytes_unref(svgBytes);
+    g_string_free(svgString, true);
+
+    GString* xournalData = out.stealData();
+    GBytes* xournalBytes = g_bytes_new(xournalData->str, xournalData->len);
+    providers.push_back(gdk_content_provider_new_for_bytes(MIME_XOURNAL, xournalBytes));
+    g_bytes_unref(xournalBytes);
+    g_string_free(xournalData, true);
+
+    // Todo(gtk4): double check GdkContentProvider ref-counting for new_union()'s array argument -
+    // does it take its own ref on each element, or does it take over the caller's reference? We
+    // currently leave the per-format providers' initial ref alone (a possible minor one-shot leak
+    // per copy() if it's the latter) rather than risk an early unref causing a use-after-free.
+    GdkContentProvider* provider = gdk_content_provider_new_union(providers.data(), providers.size());
+    gdk_clipboard_set_content(this->clipboard, provider);
+    g_object_unref(provider);
+#endif
 
     return true;
 }
@@ -259,6 +343,7 @@ void ClipboardHandler::setCopyCutEnabled(bool enabled) {
     }
 }
 
+#if GTK_MAJOR_VERSION == 3
 void ClipboardHandler::ownerChangedCallback(GtkClipboard* clip, GdkEvent* event, ClipboardHandler* handler) {
     if (gdk_event_get_event_type(event) == GDK_OWNER_CHANGE) {
         handler->clipboardUpdated(event->owner_change.selection);
@@ -321,3 +406,70 @@ void ClipboardHandler::receivedClipboardContents(GtkClipboard* clipboard, GtkSel
     handler->listener->clipboardPasteEnabled(handler->containsText || handler->containsXournal ||
                                              handler->containsImage);
 }
+#else
+void ClipboardHandler::ownerChangedCallback(GdkClipboard* clip, ClipboardHandler* handler) {
+    handler->clipboardUpdated();
+}
+
+void ClipboardHandler::clipboardUpdated() {
+    GdkContentFormats* formats = gdk_clipboard_get_formats(this->clipboard);
+    this->containsText = gdk_content_formats_contain_gtype(formats, G_TYPE_STRING);
+    this->containsXournal = gdk_content_formats_contain_mime_type(formats, MIME_XOURNAL);
+    this->containsImage = gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE);
+
+    this->listener->clipboardPasteEnabled(this->containsText || this->containsXournal || this->containsImage);
+}
+
+void ClipboardHandler::pasteClipboardImage(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler) {
+    GError* error = nullptr;
+    GdkTexture* texture = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(clipboard), result, &error);
+    if (texture) {
+        GdkPixbuf* pixbuf = gdk_pixbuf_get_from_texture(texture);
+        g_object_unref(texture);
+        handler->listener->clipboardPasteImage(pixbuf);
+    } else {
+        g_warning("Trying to paste image, but got error: %s", error ? error->message : "(unknown)");
+        g_clear_error(&error);
+    }
+}
+
+void ClipboardHandler::pasteClipboardContents(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler) {
+    GError* error = nullptr;
+    const char* mimeType = nullptr;
+    GInputStream* stream = gdk_clipboard_read_finish(GDK_CLIPBOARD(clipboard), result, &mimeType, &error);
+    if (!stream) {
+        g_warning("Failed to read clipboard xournal contents: %s", error ? error->message : "(unknown)");
+        g_clear_error(&error);
+        return;
+    }
+
+    GOutputStream* memStream = g_memory_output_stream_new_resizable();
+    if (g_output_stream_splice(memStream, stream,
+                               static_cast<GOutputStreamSpliceFlags>(G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE |
+                                                                      G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET),
+                               nullptr, &error) >= 0) {
+        const auto* data = static_cast<const char*>(g_memory_output_stream_get_data(G_MEMORY_OUTPUT_STREAM(memStream)));
+        gsize size = g_memory_output_stream_get_data_size(G_MEMORY_OUTPUT_STREAM(memStream));
+
+        ObjectInputStream in;
+        if (in.read(data, as_unsigned(size))) {
+            handler->listener->clipboardPasteXournal(in);
+        }
+    } else {
+        g_warning("Failed to read clipboard xournal contents: %s", error ? error->message : "(unknown)");
+        g_clear_error(&error);
+    }
+    g_object_unref(memStream);
+}
+
+void ClipboardHandler::pasteClipboardText(GObject* clipboard, GAsyncResult* result, ClipboardHandler* handler) {
+    GError* error = nullptr;
+    char* text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(clipboard), result, &error);
+    if (text) {
+        handler->listener->clipboardPasteText(text);
+        g_free(text);
+    } else {
+        g_clear_error(&error);
+    }
+}
+#endif

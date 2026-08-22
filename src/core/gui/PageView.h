@@ -103,6 +103,12 @@ public:
 
     void endText();
 
+    /// Patch 12.3 ("table writing assist"): made public (was private, alongside startLink() and
+    /// drawLoadingPage() further down) so TextEditor::tryNavigateToAdjacentCell() can start editing a
+    /// new position directly, without needing XojPageView to be a friend or exposing anything else
+    /// from that private section.
+    void startText(double x, double y);
+
     void endLink();
 
     void endSpline();
@@ -192,8 +198,6 @@ public:  // listener
     void elementsChanged(const std::vector<const Element*>& elements, const Range& range) override;
 
 private:
-    void startText(double x, double y);
-
     void startLink();
 
     void drawLoadingPage(cairo_t* cr);

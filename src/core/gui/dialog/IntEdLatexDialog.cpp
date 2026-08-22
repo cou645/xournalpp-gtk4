@@ -27,10 +27,14 @@
 #include <gtksourceview/gtksource.h>  // for GTK_SOURCE_VIEW, gtk_sou...
 #endif
 
+#include "control/Control.h"
 #include "control/LatexController.h"
+#include "control/Tool.h"
+#include "control/ToolHandler.h"
 #include "control/settings/LatexSettings.h"  // for LatexSettings
 #include "gui/Builder.h"
 #include "model/Font.h"        // for XojFont
+#include "util/Color.h"        // for rgb_to_GdkRGBA, GdkRGBA_to_argb
 #include "util/StringUtils.h"  // for replace_pair, StringUtils
 #include "util/raii/CStringWrapper.h"
 
@@ -48,6 +52,28 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
     window.reset(GTK_WINDOW(builder.get(UI_DIALOG_ID)));
 
     populateStandardWidgetsFromBuilder(builder);
+
+    /*
+     * Color button: lets the user change the formula's color without leaving/closing this dialog
+     * (the dialog is modal, so the main window's toolbar color picker is otherwise unreachable).
+     * LaTeX formulas are rendered using the TEXT tool's color (see
+     * LatexController::triggerImageUpdate, which reads getTool(TOOL_TEXT)) - there is no separate
+     * tool type for LaTeX. Changing it here updates that same TOOL_TEXT color and triggers a
+     * recompile so the preview reflects the new color immediately.
+     */
+    GtkColorButton* colorButton = GTK_COLOR_BUTTON(builder.get("btColor"));
+    Control* ctrlPtr = texCtrl->control;
+    GdkRGBA initialColor = Util::rgb_to_GdkRGBA(ctrlPtr->getToolHandler()->getTool(TOOL_TEXT).getColor());
+    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(colorButton), &initialColor);
+    g_signal_connect(colorButton, "color-set", G_CALLBACK(+[](GtkColorButton* btn, gpointer d) {
+                         auto texCtrl = static_cast<LatexController*>(d);
+                         GdkRGBA newColor;
+                         gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(btn), &newColor);
+                         texCtrl->control->getToolHandler()->getTool(TOOL_TEXT).setColor(
+                                 Util::GdkRGBA_to_argb(newColor));
+                         LatexController::handleTexChanged(texCtrl);
+                     }),
+                     texCtrl.get());
 
 #ifdef ENABLE_GTK_SOURCEVIEW
     this->texBox = gtk_source_view_new();
@@ -125,7 +151,12 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
         texBoxCssBuilder << "  font-family: '" << fontName << "';";
         texBoxCssBuilder << " } ";
 
+#if GTK_MAJOR_VERSION == 3
         gtk_css_provider_load_from_data(this->cssProvider.get(), texBoxCssBuilder.str().c_str(), -1, nullptr);
+#else
+        // GTK4 drops the trailing GError** out-param from gtk_css_provider_load_from_data().
+        gtk_css_provider_load_from_data(this->cssProvider.get(), texBoxCssBuilder.str().c_str(), -1);
+#endif
 
         // Apply the CSS to both the texBox and the drawing area.
         gtk_style_context_add_provider(gtk_widget_get_style_context(GTK_WIDGET(this->previewDrawingArea)),
@@ -137,6 +168,14 @@ IntEdLatexDialog::IntEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
     }
 
     connectStandardSignals();
+
+    // Adding a focusable color button (see btColor above) changed GTK's default initial-focus
+    // target: it landed on the button instead of the text editor. Restore focus to the text
+    // editor once the window is shown.
+    g_signal_connect(this->getWindow(), "show", G_CALLBACK(+[](GtkWidget*, gpointer d) {
+                         gtk_widget_grab_focus(GTK_WIDGET(d));
+                     }),
+                     this->texBox);
 
     /*
      * Connect handleTexChanged() to the text buffer containing the latex code, to trigger rebuilds upon code changes.

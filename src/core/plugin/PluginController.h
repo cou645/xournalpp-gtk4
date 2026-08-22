@@ -46,6 +46,12 @@ public:
     void registerToolButtons(ToolMenuHandler* toolMenuHandler);
 
     /**
+     * Fire onStrokeFinished(json) in every enabled plugin that defines it.
+     * @param json  JSON string describing the stroke (points, color, width, page, layer).
+     */
+    void fireStrokeFinished(const std::string& json);
+
+    /**
      * Show Plugin manager Dialog
      */
     void showPluginManager() const;

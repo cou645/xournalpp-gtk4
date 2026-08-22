@@ -25,7 +25,14 @@ static GtkWidget* createPopoverEntry(GSimpleAction* a, const ComboToolButton::En
     GtkWidget* entry = createEmptyButton(a, e);
 
     GtkBox* box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
+#if GTK_MAJOR_VERSION == 3
     gtk_box_append(box, gtk_image_new_from_icon_name(e.icon.c_str(), GTK_ICON_SIZE_SMALL_TOOLBAR));
+#else
+    // GTK4 drops the icon-size argument; 16px matches the old GTK_ICON_SIZE_SMALL_TOOLBAR.
+    GtkWidget* entryIcon = gtk_image_new_from_icon_name(e.icon.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(entryIcon), 16);
+    gtk_box_append(box, entryIcon);
+#endif
     gtk_box_append(box, gtk_label_new(e.name.c_str()));
     gtk_button_set_child(GTK_BUTTON(entry), GTK_WIDGET(box));
 
@@ -78,7 +85,9 @@ auto ComboToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
             gtk_box_append(box, createPopoverEntry(gAction.get(), t));
         }
 
+#if GTK_MAJOR_VERSION == 3
         gtk_widget_show_all(GTK_WIDGET(box));
+#endif
     }
 
     {                                      // Create prominent button
@@ -122,5 +131,11 @@ auto ComboToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
 auto ComboToolButton::getToolDisplayName() const -> std::string { return this->description; }
 
 auto ComboToolButton::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name(iconName.c_str(), GTK_ICON_SIZE_SMALL_TOOLBAR);
+#else
+    GtkWidget* img = gtk_image_new_from_icon_name(iconName.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 16);
+    return img;
+#endif
 }

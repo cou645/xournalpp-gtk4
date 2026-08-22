@@ -14,6 +14,10 @@
 
 #include <gtk/gtk.h>
 
+#if GTK_MAJOR_VERSION == 3
+// Real GTK4 declares all of these natively; this header only exists to let GTK3 builds call
+// them under their eventual GTK4 names.
+
 /**** GtkBox ****/
 
 void gtk_box_append(GtkBox* box, GtkWidget* child);
@@ -30,6 +34,9 @@ void gtk_widget_add_css_class(GtkWidget* widget, const char* css_class);
 void gtk_widget_remove_css_class(GtkWidget* widget, const char* css_class);
 int gtk_widget_get_width(GtkWidget* widget);
 GtkClipboard* gtk_widget_get_clipboard(GtkWidget* widget);
+// Real GTK4 returns GtkRoot*, a type that doesn't exist under GTK3; every call site immediately
+// casts the result (e.g. via GTK_WINDOW()), so a plain GtkWidget* return works for both builds.
+GtkWidget* gtk_widget_get_root(GtkWidget* widget);
 
 /*** GtkDrawingArea ****/
 
@@ -102,3 +109,5 @@ GdkEvent* gtk_event_controller_get_current_event(GtkEventController*);
 /**** GtkEditable ****/
 const char* gtk_editable_get_text(GtkEditable* editable);
 void gtk_editable_set_text(GtkEditable* editable, const char* text);
+
+#endif  // GTK_MAJOR_VERSION == 3

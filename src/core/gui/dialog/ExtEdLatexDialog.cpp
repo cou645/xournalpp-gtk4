@@ -3,6 +3,7 @@
 #include <fstream>  // for ofstream
 #include <system_error>
 
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_space
 #include <gio/gio.h>      // for g_subprocess*
 #include <glib-object.h>  // for g_object_unref, g_clear_object
 #include <glib.h>
@@ -13,6 +14,7 @@
 #include "control/settings/LatexSettings.h"
 #include "gui/Builder.h"
 #include "gui/GladeSearchpath.h"
+#include "util/GtkUtil.h"          // for addKeyActivatesWidget
 #include "util/PathUtil.h"         // for readString
 #include "util/XojMsgBox.h"        // for XojMsgBox
 #include "util/i18n.h"             // for FS, _, _F, N_
@@ -62,6 +64,9 @@ ExtEdLatexDialog::ExtEdLatexDialog(GladeSearchpath* gladeSearchPath, std::unique
                          self->openEditor();
                      }),
                      this);
+    // GTK4 Builder XML drops the <accelerator> tag (extEdTexDialog.glade used it to bind
+    // Ctrl+Space to btContEdit's "clicked").
+    xoj::util::gtk::addKeyActivatesWidget(this->getWindow(), GTK_WIDGET(btContEdit), GDK_KEY_space, GDK_CONTROL_MASK);
 }
 
 ExtEdLatexDialog::~ExtEdLatexDialog() {

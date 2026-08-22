@@ -14,6 +14,7 @@
 #include <array>    // for array
 #include <cstddef>  // for size_t
 #include <memory>   // for unique_ptr
+#include <string>   // for string
 #include <vector>   // for vector
 
 #include "model/Element.h"
@@ -59,6 +60,24 @@ public:
 
 private:
     Value value;
+};
+
+/**
+ * Marks a Stroke as having been drawn with the arrow tool (single or double-ended), so that its
+ * arrowhead(s) can be regenerated (e.g. after a resize) instead of being naively affine-transformed,
+ * which would otherwise distort them under non-uniform scaling. NONE for any regular stroke.
+ */
+class ArrowKind {
+public:
+    enum Value { NONE, SINGLE, DOUBLE };
+    static constexpr std::array<const char8_t*, 3> NAMES = {u8"none", u8"single", u8"double"};
+    ArrowKind(Value v): value(v) {}
+
+    operator const Value&() const { return value; }
+    operator Value&() { return value; }
+
+private:
+    Value value = NONE;
 };
 
 class ErasableStroke;
@@ -150,6 +169,26 @@ public:
     void setToolType(StrokeTool type);
     StrokeTool getToolType() const;
 
+    void setArrowKind(ArrowKind kind);
+    ArrowKind getArrowKind() const;
+
+    /**
+     * @brief Computes the point sequence for a straight line from `start` to `end`, with an arrowhead
+     * at `end` (kind == SINGLE) or at both ends (kind == DOUBLE), sized according to `thickness`.
+     * This is the single source of truth for arrowhead geometry, used both when initially drawing an
+     * arrow (see ArrowHandler) and when regenerating the head(s) of an existing arrow Stroke after a
+     * resize (see ScaleUndoAction).
+     */
+    static std::vector<Point> computeArrowShape(Point start, Point end, double thickness, ArrowKind kind);
+
+    /**
+     * @brief If this Stroke is an arrow (getArrowKind() != ArrowKind::NONE), replaces its points with
+     * a freshly computed arrow shape between its current shaft endpoints, using its current width.
+     * No-op for a stroke that isn't an arrow, or that doesn't have the expected point layout (e.g. was
+     * heavily hand-edited since being drawn).
+     */
+    void regenerateArrowHeadIfApplicable();
+
     const LineStyle& getLineStyle() const;
     void setLineStyle(const LineStyle& style);
 
@@ -202,6 +241,39 @@ public:
     StrokeCapStyle getStrokeCapStyle() const;
     void setStrokeCapStyle(const StrokeCapStyle capStyle);
 
+    /**
+     * Collaboration authorship. Identifies who drew the stroke; empty for
+     * strokes with no recorded author. Persisted in the .xopp as the "author"
+     * attribute and used to scope per-author erase/undo.
+     */
+    const std::string& getAuthor() const;
+    void setAuthor(std::string author);
+
+    /**
+     * Patch 15.2: true for a stroke created as an arrowhead mark (Control::insertArrowHead(), Ctrl+L)
+     * - its bounding-box center is treated as a single snappable
+     * anchor point: while this stroke is being moved, that point magnetically snaps to the nearest
+     * point along any other stroke's own path (no guideline shown, unlike alignment_snap - see
+     * EditSelection). Persisted to the .xopp file (SaveHandler/XmlParser) so the behavior survives a
+     * save/reload, and copied on clone()/copy-paste, but intentionally NOT copied by
+     * applyStyleFrom() - it identifies this specific stroke, it isn't a reusable visual style.
+     */
+    bool hasSnappableTip() const;
+    void setHasSnappableTip(bool value);
+
+    /**
+     * Patch 15.6: whether this arrowhead mark is currently in "inverted" mode, toggled by pressing R
+     * while it is selected (see EditSelection::toggleArrowHeadInvert()). Meaningless unless
+     * hasSnappableTip() is also true. When false ("normal"): an unsnapped arrowhead points up, and a
+     * newly-snapped one is oriented by the shortest counterclockwise rotation from up. When true
+     * ("inverted"): an unsnapped arrowhead points down instead, and a newly-snapped one is oriented by
+     * the shortest CLOCKWISE rotation from down instead - see EditSelection::snapArrowHeadTip().
+     * Persisted to the .xopp file (SaveHandler/XmlParser), and copied on clone()/copy-paste, but
+     * intentionally NOT copied by applyStyleFrom() - same reasoning as hasSnappableTip() above.
+     */
+    bool isArrowHeadInverted() const;
+    void setArrowHeadInverted(bool value);
+
     [[maybe_unused]] void debugPrint() const;
 
 public:
@@ -218,6 +290,7 @@ private:
     // The stroke width cannot be inherited from Element
     double width = 0;
     StrokeTool toolType = StrokeTool::PEN;
+    ArrowKind arrowKind = ArrowKind::NONE;
 
     // The array with the points
     std::vector<Point> points{};
@@ -239,4 +312,13 @@ private:
     int fill = -1;
 
     StrokeCapStyle capStyle = StrokeCapStyle::ROUND;
+
+    /// Patch 15.2: see hasSnappableTip()'s own doc comment above.
+    bool snappableTip = false;
+
+    /// Patch 15.6: see isArrowHeadInverted()'s own doc comment above.
+    bool arrowHeadInverted = false;
+
+    /** Collaboration authorship; empty when unknown. */
+    std::string author;
 };

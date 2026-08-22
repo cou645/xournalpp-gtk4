@@ -188,3 +188,13 @@ void PluginController::registerToolButtons(ToolMenuHandler* toolMenuHandler) {
     }
 #endif
 }
+
+void PluginController::fireStrokeFinished(const std::string& json) {
+#ifdef ENABLE_PLUGINS
+    for (auto&& p: this->plugins) {
+        if (p->isEnabled()) {
+            p->callFunctionIfDefined("onStrokeFinished", json.c_str());
+        }
+    }
+#endif
+}

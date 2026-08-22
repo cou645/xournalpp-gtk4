@@ -31,7 +31,9 @@ ToolButton::ToolButton(std::string id, Category cat, Action action, GVariant* ta
 
 auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     GtkWidget* btn = toggle ? gtk_toggle_button_new() : gtk_button_new();
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_focus(btn, false);  // todo(gtk4) not necessary anymore
+#endif
     gtk_button_set_child(GTK_BUTTON(btn), getNewToolIcon());
     gtk_widget_set_tooltip_text(btn, getToolDisplayName().c_str());
     gtk_actionable_set_action_name(GTK_ACTIONABLE(btn), (std::string("win.") + Action_toString(action)).c_str());
@@ -40,8 +42,8 @@ auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
         xoj::util::gtk::setToggleButtonUnreleasable(GTK_TOGGLE_BUTTON(btn));
     }
 
+#if GTK_MAJOR_VERSION == 3
     // For the sake of deprecated GtkToolbar, wrap the button in a GtkToolItem
-    // Todo(gtk4): remove
     GtkToolItem* it = gtk_tool_item_new();
     if (popoverFactory) {
         GtkMenuButton* menubutton = GTK_MENU_BUTTON(gtk_menu_button_new());
@@ -100,12 +102,36 @@ auto ToolButton::createItem(bool horizontal) -> xoj::util::WidgetSPtr {
     };
     gtk_tool_item_set_proxy_menu_item(it, "", createProxy());
     return xoj::util::WidgetSPtr(GTK_WIDGET(it), xoj::util::adopt);
+#else
+    if (popoverFactory) {
+        GtkWidget* menubutton = gtk_menu_button_new();
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(menubutton), popoverFactory->createPopover());
+        gtk_menu_button_set_direction(GTK_MENU_BUTTON(menubutton), horizontal ? GTK_ARROW_DOWN : GTK_ARROW_RIGHT);
+
+        GtkWidget* box = gtk_box_new(horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(box), btn);
+        gtk_box_append(GTK_BOX(box), menubutton);
+        // Unlike GtkToolItem's "toolbar-reconfigured" signal, each toolbar has a fixed orientation
+        // under the GTK4 GtkBox model (set once here from `horizontal`), so no live requery is needed.
+        return xoj::util::WidgetSPtr(box, xoj::util::adopt);
+    }
+    // No GtkToolbar overflow menu under GTK4 - see ColorToolItem.cpp for the same call.
+    return xoj::util::WidgetSPtr(btn, xoj::util::adopt);
+#endif
 }
 
 auto ToolButton::getToolDisplayName() const -> std::string { return description; }
 
 auto ToolButton::getNewToolIcon() const -> GtkWidget* {
+#if GTK_MAJOR_VERSION == 3
     return gtk_image_new_from_icon_name(iconName.c_str(), GTK_ICON_SIZE_LARGE_TOOLBAR);
+#else
+    // GTK4 drops the icon-size argument from gtk_image_new_from_icon_name(); 24px matches the old
+    // GTK_ICON_SIZE_LARGE_TOOLBAR.
+    GtkWidget* img = gtk_image_new_from_icon_name(iconName.c_str());
+    gtk_image_set_pixel_size(GTK_IMAGE(img), 24);
+    return img;
+#endif
 }
 
 void ToolButton::setPopoverFactory(const PopoverFactory* factory) { popoverFactory = factory; }

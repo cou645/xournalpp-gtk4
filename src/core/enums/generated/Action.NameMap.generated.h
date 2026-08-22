@@ -27,6 +27,7 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "move-selection-layer-down",
         "rotation-snapping",
         "grid-snapping",
+        "object-alignment-snapping",
         "preferences",
         "paired-pages-mode",
         "paired-pages-offset",
@@ -120,4 +121,8 @@ constexpr const char* ACTION_NAMES[] = {  // Action to string conversion map
         "layer-goto-previous",
         "layer-goto-top",
         "layer-active",
-        "position-highlighting"};
+        "position-highlighting",
+        "insert-cross",
+        "insert-tick-horizontal",
+        "insert-tick-vertical",
+        "insert-arrowhead"};

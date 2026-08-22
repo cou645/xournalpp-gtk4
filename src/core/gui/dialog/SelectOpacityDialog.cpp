@@ -5,6 +5,8 @@
 #include <glib.h>         // for gdouble
 
 #include "gui/Builder.h"
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
+#include "util/GtkUtil.h"    // for addKeyActivatesWidget
 #include "util/Stacktrace.h"
 #include "util/i18n.h"
 #include "util/raii/CairoWrappers.h"
@@ -72,6 +74,9 @@ xoj::popup::SelectOpacityDialog::SelectOpacityDialog(GladeSearchpath* gladeSearc
                      this);
 
     g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (this dialog's .glade used it to bind Escape
+    // to btCancel's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(this->window.get(), builder.get("btCancel"), GDK_KEY_Escape);
     g_signal_connect(builder.get("btOk"), "clicked", G_CALLBACK(+[](GtkButton*, SelectOpacityDialog* self) {
                          self->callback(percentToByte(gtk_range_get_value(self->alphaRange)), self->opacityFeature);
                          gtk_window_close(self->window.get());

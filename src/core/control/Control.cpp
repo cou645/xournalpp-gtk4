@@ -40,12 +40,14 @@
 #include "control/xojfile/LoadHandler.h"                         // for Load...
 #include "control/zoom/ZoomControl.h"                            // for Zoom...
 #include "gui/FloatingToolbox.h"                                 // for Floa...
+#include "gui/Layout.h"                                          // for Layout
 #include "gui/MainWindow.h"                                      // for Main...
 #include "gui/PageView.h"                                        // for XojP...
 #include "gui/PdfFloatingToolbox.h"                              // for PdfF...
 #include "gui/SearchBar.h"                                       // for Sear...
 #include "gui/XournalView.h"                                     // for Xour...
 #include "gui/XournalppCursor.h"                                 // for Xour...
+#include "gui/widgets/XournalWidget.h"                           // for GTK_XOURNAL
 #include "gui/dialog/AboutDialog.h"                              // for Abou...
 #include "gui/dialog/FormatDialog.h"                             // for Form...
 #include "gui/dialog/GotoDialog.h"                               // for Goto...
@@ -275,9 +277,14 @@ auto Control::checkChangedDocument(Control* control) -> bool {
 void Control::saveSettings() {
     this->toolHandler->saveSettings();
 
+#if GTK_MAJOR_VERSION == 3
     gint width = 0;
     gint height = 0;
     gtk_window_get_size(getGtkWindow(), &width, &height);
+#else
+    int width = gtk_widget_get_width(GTK_WIDGET(getGtkWindow()));
+    int height = gtk_widget_get_height(GTK_WIDGET(getGtkWindow()));
+#endif
 
     if (!this->win->isMaximized()) {
         this->settings->setMainWndSize(width, height);
@@ -431,8 +438,18 @@ void Control::showFloatingToolbox(int x, int y) {
     GtkWidget* mainWindow = GTK_WIDGET(this->getGtkWindow());
     GtkWidget* mainBox = this->getWindow()->get("mainBox");
 
+#if GTK_MAJOR_VERSION == 3
     gint mainBoxX, mainBoxY;
     gtk_widget_translate_coordinates(mainWindow, mainBox, x, y, &mainBoxX, &mainBoxY);
+#else
+    // gtk_widget_translate_coordinates() is deprecated since GTK 4.12 in favor of the
+    // graphene-based gtk_widget_compute_point().
+    graphene_point_t in{static_cast<float>(x), static_cast<float>(y)};
+    graphene_point_t out;
+    [[maybe_unused]] gboolean computeOk = gtk_widget_compute_point(mainWindow, mainBox, &in, &out);
+    int mainBoxX = static_cast<int>(out.x);
+    int mainBoxY = static_cast<int>(out.y);
+#endif
 
     this->getWindow()->getFloatingToolbox()->show(mainBoxX, mainBoxY);
 }
@@ -2342,7 +2359,19 @@ void Control::clipboardPasteImage(GdkPixbuf* img) {
     auto image = std::make_unique<Image>();
     xoj::util::GObjectSPtr<GdkPixbuf> pixbuf(gdk_pixbuf_apply_embedded_orientation(img), xoj::util::adopt);
 
+    // Image::setImage(GdkPixbuf*) is deprecated in favor of the std::string_view overload, but that
+    // overload expects pre-encoded image bytes; reimplementing the GdkPixbuf->bytes encoding here
+    // risks producing different output than the existing (tested) deprecated implementation.
+    // Suppress the warning at this specific, known usage instead of risking a behavior change.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     image->setImage(pixbuf.get());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
     auto zoom100 = this->getZoomControl()->getZoom100Value();
 
@@ -2384,6 +2413,195 @@ void Control::clipboardPasteImage(GdkPixbuf* img) {
     clipboardPaste(std::move(image));
 }
 
+/**
+ * If the mouse pointer is currently over a page, returns that page's XojPageView along with the
+ * pointer's position on that page, in document units (matching Element::setX/setY's convention).
+ * Returns nullptr if the pointer isn't over the canvas or isn't over any page (e.g. paste
+ * triggered via a keyboard shortcut while the mouse happens to be elsewhere on screen).
+ */
+static XojPageView* getPageViewAndPosUnderCursor(XournalView* xournal, double& outX, double& outY) {
+    GtkWidget* widget = xournal->getWidget();
+#if GTK_MAJOR_VERSION == 3
+    GdkWindow* window = gtk_widget_get_window(widget);
+    if (!window) {
+        return nullptr;
+    }
+#else
+    // GTK4 widgets don't own a GdkWindow/GdkSurface unless they're a toplevel; go via the
+    // containing GtkNative's surface instead.
+    GtkNative* native = gtk_widget_get_native(widget);
+    GdkSurface* surface = native ? gtk_native_get_surface(native) : nullptr;
+    if (!surface) {
+        return nullptr;
+    }
+#endif
+
+    GdkDisplay* display = gdk_display_get_default();
+    GdkSeat* seat = display ? gdk_display_get_default_seat(display) : nullptr;
+    GdkDevice* pointer = seat ? gdk_seat_get_pointer(seat) : nullptr;
+    if (!pointer) {
+        return nullptr;
+    }
+
+#if GTK_MAJOR_VERSION == 3
+    gint widgetX = 0;
+    gint widgetY = 0;
+    GdkModifierType mask;
+    gdk_window_get_device_position(window, pointer, &widgetX, &widgetY, &mask);
+#else
+    double surfaceX = 0.0;
+    double surfaceY = 0.0;
+    GdkModifierType mask;
+    gdk_surface_get_device_position(surface, pointer, &surfaceX, &surfaceY, &mask);
+    // gdk_surface_get_device_position() reports coordinates relative to the surface (i.e. the
+    // GtkNative's own origin), not the target widget - reproject into widget-local coordinates.
+    graphene_point_t surfacePoint{static_cast<float>(surfaceX), static_cast<float>(surfaceY)};
+    graphene_point_t widgetPoint;
+    [[maybe_unused]] gboolean computeOk = gtk_widget_compute_point(GTK_WIDGET(native), widget, &surfacePoint, &widgetPoint);
+    double widgetX = widgetPoint.x;
+    double widgetY = widgetPoint.y;
+#endif
+
+    // Convert from viewport-relative to layout-absolute pixel coordinates (same convention as
+    // InputEvent::relative, see AbstractInputHandler::getPageAtCurrentPosition()).
+    GtkXournal* gtkXournal = GTK_XOURNAL(widget);
+    double layoutX = widgetX + (gtkXournal->hadjustment ? gtk_adjustment_get_value(gtkXournal->hadjustment) : 0.0);
+    double layoutY = widgetY + (gtkXournal->vadjustment ? gtk_adjustment_get_value(gtkXournal->vadjustment) : 0.0);
+
+    XojPageView* pageView = xournal->getLayout()->getPageViewAt(static_cast<int>(layoutX), static_cast<int>(layoutY));
+    if (!pageView) {
+        return nullptr;
+    }
+
+    auto pagePos = pageView->getPixelPosition();
+    double zoom = xournal->getZoom();
+    outX = (layoutX - pagePos.x) / zoom;
+    outY = (layoutY - pagePos.y) / zoom;
+    return pageView;
+}
+
+/**
+ * Grabs the given (just-created) selection at its own center and puts it into "moving" state, so
+ * that it follows the mouse pointer on every subsequent motion event (see the handleSelectionMove
+ * branch in PenInputHandler::actionMotion(), which moves any selection whose isMoving() is true,
+ * regardless of whether a mouse button is actually held down). The very next click on the canvas
+ * then finalizes its position and page, exactly like ending a normal click-and-drag - no further
+ * code is needed for that part, it is already handled by the existing selection-click logic in
+ * PenInputHandler::actionStart()/actionEnd().
+ */
+static void beginFloatingPlacement(EditSelection* selection) {
+    double zoom = selection->getView()->getXournal()->getZoom();
+    double grabX = zoom * (selection->getXOnView() + selection->getWidth() / 2);
+    double grabY = zoom * (selection->getYOnView() + selection->getHeight() / 2);
+    selection->mouseDown(CURSOR_SELECTION_MOVE, grabX, grabY);
+}
+
+/**
+ * Half-extent (in document points) of the cross mark, i.e. the diagonal reaches this far from the
+ * center in each direction. Total visual span of the cross is 2 * CROSS_MARK_SIZE.
+ */
+constexpr double CROSS_MARK_SIZE = 2.5;
+
+/**
+ * Half-length (in document points) of the tick marks. Total length of a tick is 2 * TICK_MARK_SIZE.
+ */
+constexpr double TICK_MARK_SIZE = 3.;
+
+/**
+ * Half-extent (in document points) of the arrowhead mark, both horizontally (from the tip to either
+ * leg's far end) and vertically (from the tip to the legs' base). Total visual span of the arrowhead
+ * is 2 * ARROWHEAD_SIZE wide and ARROWHEAD_SIZE tall.
+ */
+constexpr double ARROWHEAD_SIZE = 3.;
+
+/**
+ * Creates a small Stroke (a cross or a tick mark, depending on localOffsets) using the currently
+ * selected tool's color and thickness, spawns it under the mouse pointer (or at the center of the
+ * visible area if the pointer isn't over any page), and attaches it to the pointer until the next
+ * left click - same mechanism as clipboardPaste()/clipboardPasteXournal() above.
+ * localOffsets are pairs of (dx, dy), in document points, relative to the spawn point.
+ */
+static void createFloatingMark(Control* ctrl, XournalView* xournal,
+                                const std::vector<std::pair<double, double>>& localOffsets,
+                                bool snappableTip = false) {
+    double x = 0;
+    double y = 0;
+    XojPageView* view = getPageViewAndPosUnderCursor(xournal, x, y);
+    if (!view) {
+        auto pageNr = ctrl->getCurrentPageNo();
+        if (pageNr == npos) {
+            return;
+        }
+        view = xournal->getViewFor(pageNr);
+        if (!view) {
+            return;
+        }
+        xournal->getPasteTarget(x, y);
+    }
+
+    ToolHandler* toolHandler = ctrl->getToolHandler();
+    auto stroke = std::make_unique<Stroke>();
+    if (toolHandler->isDrawingTool()) {
+        stroke->setWidth(toolHandler->getThickness());
+        stroke->setColor(toolHandler->getColor());
+    } else {
+        // The active tool has no thickness of its own (e.g. a selection tool, the hand tool...),
+        // which would otherwise produce an invisible 0-width stroke. Fall back to the pen's
+        // settings, same as GeometryToolController::markOrigin() does.
+        stroke->setWidth(toolHandler->getToolThickness(TOOL_PEN)[TOOL_SIZE_FINE]);
+        stroke->setColor(toolHandler->getTool(TOOL_PEN).getColor());
+    }
+    stroke->setHasSnappableTip(snappableTip);
+    for (auto&& [dx, dy]: localOffsets) {
+        stroke->addPoint(Point(x + dx, y + dy));
+    }
+
+    Document* doc = ctrl->getDocument();
+    doc->lock_shared();
+    PageRef page = view->getPage();
+    Layer* layer = page->getSelectedLayer();
+    doc->unlock_shared();
+
+    UndoRedoHandler* undoRedo = ctrl->getUndoRedoHandler();
+    Stroke* rawStroke = stroke.get();
+    undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, rawStroke));
+    auto sel = SelectionFactory::createFromFloatingElement(ctrl, page, layer, view, std::move(stroke));
+
+    EditSelection* selection = sel.release();
+    xournal->setSelection(selection);
+    beginFloatingPlacement(selection);
+}
+
+void Control::insertCross() {
+    createFloatingMark(this, win->getXournal(),
+                        {{CROSS_MARK_SIZE, CROSS_MARK_SIZE},
+                         {-CROSS_MARK_SIZE, -CROSS_MARK_SIZE},
+                         {0, 0},
+                         {CROSS_MARK_SIZE, -CROSS_MARK_SIZE},
+                         {-CROSS_MARK_SIZE, CROSS_MARK_SIZE}});
+}
+
+void Control::insertTickHorizontal() {
+    createFloatingMark(this, win->getXournal(), {{-TICK_MARK_SIZE, 0}, {TICK_MARK_SIZE, 0}});
+}
+
+void Control::insertTickVertical() {
+    createFloatingMark(this, win->getXournal(), {{0, -TICK_MARK_SIZE}, {0, TICK_MARK_SIZE}});
+}
+
+void Control::insertArrowHead() {
+    // A simple upward-pointing chevron/arrowhead ("^"), drawn as a single continuous 2-segment
+    // stroke: bottom-left leg end -> tip -> bottom-right leg end. Document Y grows downward, so the
+    // tip (pointing up) has the most negative Y offset of the three points. Patch 15.2/15.3: the
+    // object's bounding-box center (not the tip) is its single snappable anchor - see EditSelection's
+    // own handling of it.
+    createFloatingMark(this, win->getXournal(),
+                        {{-ARROWHEAD_SIZE, ARROWHEAD_SIZE},
+                         {0, -ARROWHEAD_SIZE},
+                         {ARROWHEAD_SIZE, ARROWHEAD_SIZE}},
+                        true);
+}
+
 void Control::clipboardPaste(ElementPtr e) {
     double x = 0;
     double y = 0;
@@ -2397,18 +2615,26 @@ void Control::clipboardPaste(ElementPtr e) {
         return;
     }
 
-    this->doc->lock_shared();
-    PageRef page = this->doc->getPage(pageNr);
-    Layer* layer = page->getSelectedLayer();
-    this->doc->unlock_shared();
-
-    win->getXournal()->getPasteTarget(x, y);
-
     double width = e->getElementWidth();
     double height = e->getElementHeight();
 
-    x = std::max(0.0, x - width / 2);
-    y = std::max(0.0, y - height / 2);
+    // Prefer spawning the element under the mouse pointer; fall back to the center of the
+    // visible area if the pointer isn't over any page (e.g. paste triggered from a menu with the
+    // mouse elsewhere on screen).
+    if (XojPageView* cursorView = getPageViewAndPosUnderCursor(win->getXournal(), x, y)) {
+        view = cursorView;
+        x = std::max(0.0, x - width / 2);
+        y = std::max(0.0, y - height / 2);
+    } else {
+        win->getXournal()->getPasteTarget(x, y);
+        x = std::max(0.0, x - width / 2);
+        y = std::max(0.0, y - height / 2);
+    }
+
+    this->doc->lock_shared();
+    PageRef page = view->getPage();
+    Layer* layer = page->getSelectedLayer();
+    this->doc->unlock_shared();
 
     e->setX(x);
     e->setY(y);
@@ -2416,7 +2642,9 @@ void Control::clipboardPaste(ElementPtr e) {
     undoRedo->addUndoAction(std::make_unique<InsertUndoAction>(page, layer, e.get()));
     auto sel = SelectionFactory::createFromFloatingElement(this, page, layer, view, std::move(e));
 
-    win->getXournal()->setSelection(sel.release());
+    EditSelection* selection = sel.release();
+    win->getXournal()->setSelection(selection);
+    beginFloatingPlacement(selection);
 }
 
 void Control::registerPluginToolButtons(ToolMenuHandler* toolMenuHandler) {
@@ -2486,8 +2714,18 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
 
         double x = 0;
         double y = 0;
-        // calculate x/y of paste target, see clipboardPaste(Element* e)
-        win->getXournal()->getPasteTarget(x, y);
+        // Prefer the current mouse position if it happens to be over the same page this selection
+        // is tied to; otherwise fall back to the center of the visible area (e.g. paste triggered
+        // from a menu with the mouse elsewhere on screen, or hovering a different page - the user
+        // can still drag the floating selection onto another page afterwards).
+        double cursorX = 0;
+        double cursorY = 0;
+        if (getPageViewAndPosUnderCursor(win->getXournal(), cursorX, cursorY) == view) {
+            x = cursorX;
+            y = cursorY;
+        } else {
+            win->getXournal()->getPasteTarget(x, y);
+        }
 
         x = std::max(0.0, x - selection->getWidth() / 2);
         y = std::max(0.0, y - selection->getHeight() / 2);
@@ -2497,10 +2735,10 @@ void Control::clipboardPasteXournal(ObjectInputStream& in) {
         auto dy = y - selection->getYOnView();
 
         selection->moveSelection(dx, dy);
-        // update all Elements (same procedure as moving a element selection by hand and releasing the mouse button)
-        selection->mouseUp();
 
-        win->getXournal()->setSelection(selection.release());
+        EditSelection* rawSelection = selection.release();
+        win->getXournal()->setSelection(rawSelection);
+        beginFloatingPlacement(rawSelection);
     } catch (const std::exception& e) {
         g_warning("could not paste, Exception occurred: %s", e.what());
         Stacktrace::printStacktrace();
@@ -2578,6 +2816,23 @@ void Control::setLineStyle(const string& style) {
     this->toolHandler->setLineStyle(stl);
 }
 
+// Patch #11: unlike setLineStyle() above, this NEVER touches the pen tool's own line style (i.e.
+// what a brand new stroke would use going forward) - it only forces the currently selected object's
+// style, and does nothing at all if nothing is selected. Used when the user re-clicks a line style
+// that is already the active one in the menu (see ToolMenuHandler.cpp), where only the selected
+// object - never the tool itself - should be affected.
+void Control::forceLineStyleOnSelection(const string& style) {
+    if (this->win == nullptr) {
+        return;
+    }
+    EditSelection* selection = this->win->getXournal()->getSelection();
+    if (selection == nullptr) {
+        return;
+    }
+    LineStyle stl = StrokeStyle::parseStyle(style);
+    undoRedo->addUndoAction(selection->setLineStyle(stl));
+}
+
 void Control::setEraserType(EraserType type) {
     if (type != ERASER_TYPE_NONE) {
         if (this->toolHandler->getActiveTool()->getToolType() != TOOL_ERASER) {
@@ -2653,6 +2908,11 @@ void Control::setRotationSnapping(bool enable) {
 void Control::setGridSnapping(bool enable) {
     settings->setSnapGrid(enable);
     this->actionDB->setActionState(Action::GRID_SNAPPING, enable);
+}
+
+void Control::setObjectAlignmentSnapping(bool enable) {
+    settings->setSnapToObjects(enable);
+    this->actionDB->setActionState(Action::OBJECT_ALIGNMENT_SNAPPING, enable);
 }
 
 auto Control::getTextEditor() -> TextEditor* {

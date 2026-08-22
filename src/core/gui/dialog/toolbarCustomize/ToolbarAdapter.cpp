@@ -33,12 +33,20 @@ ToolbarAdapter::ToolbarAdapter(GtkWidget* toolbar, string toolbarName, ToolMenuH
     this->window = window;
 
     // prepare drag & drop
+#if GTK_MAJOR_VERSION == 3
     gtk_drag_dest_set(toolbar, GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_MOVE);
     ToolbarDragDropHelper::dragDestAddToolbar(toolbar);
 
     g_signal_connect(toolbar, "drag_motion", G_CALLBACK(toolbarDragMotionCb), this);
     g_signal_connect(toolbar, "drag_leave", G_CALLBACK(toolbarDragLeafeCb), this);
     g_signal_connect(toolbar, "drag_data_received", G_CALLBACK(toolbarDragDataReceivedCb), this);
+#else
+    GtkDropTarget* dropTarget = ToolbarDragDropHelper::addDropTarget(toolbar);
+    g_object_set_data(G_OBJECT(toolbar), "xoj-drop-target", dropTarget);
+    g_signal_connect(dropTarget, "motion", G_CALLBACK(toolbarDragMotionCb), this);
+    g_signal_connect(dropTarget, "leave", G_CALLBACK(toolbarDragLeaveCb), this);
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(toolbarDragDropCb), this);
+#endif
 
     showToolbar();
     prepareToolItems();
@@ -48,9 +56,15 @@ ToolbarAdapter::ToolbarAdapter(GtkWidget* toolbar, string toolbarName, ToolMenuH
 
 ToolbarAdapter::~ToolbarAdapter() {
     // remove drag & drop handler
+#if GTK_MAJOR_VERSION == 3
     g_signal_handlers_disconnect_by_func(this->w, (gpointer)toolbarDragMotionCb, this);
     g_signal_handlers_disconnect_by_func(this->w, (gpointer)toolbarDragLeafeCb, this);
     g_signal_handlers_disconnect_by_func(this->w, (gpointer)toolbarDragDataReceivedCb, this);
+#else
+    if (auto* dropTarget = static_cast<GtkDropTarget*>(g_object_get_data(G_OBJECT(this->w), "xoj-drop-target"))) {
+        gtk_widget_remove_controller(this->w, GTK_EVENT_CONTROLLER(dropTarget));
+    }
+#endif
 
     cleanupToolbars();
 
@@ -59,6 +73,7 @@ ToolbarAdapter::~ToolbarAdapter() {
     g_object_unref(this->w);
 }
 
+#if GTK_MAJOR_VERSION == 3
 void ToolbarAdapter::cleanupToolbars() {
     GtkToolbar* tb = GTK_TOOLBAR(this->w);
     if (gtk_toolbar_get_n_items(tb) == 0) {
@@ -120,12 +135,54 @@ void ToolbarAdapter::prepareToolItem(GtkToolItem* it) {
     g_signal_connect(it, "drag-end", G_CALLBACK(toolitemDragEnd), nullptr);
     g_signal_connect(it, "drag-data-get", G_CALLBACK(toolitemDragDataGet), this);
 }
+#else
+void ToolbarAdapter::cleanupToolbars() {
+    if (gtk_widget_get_first_child(this->w) == nullptr) {
+        gtk_widget_hide(this->w);
+    } else {
+        for (GtkWidget* it = gtk_widget_get_first_child(this->w); it != nullptr;
+             it = gtk_widget_get_next_sibling(it)) {
+            cleanToolItem(it);
+        }
+    }
+}
+
+void ToolbarAdapter::prepareToolItems() {
+    for (GtkWidget* it = gtk_widget_get_first_child(this->w); it != nullptr; it = gtk_widget_get_next_sibling(it)) {
+        prepareToolItem(it);
+    }
+}
+
+void ToolbarAdapter::cleanToolItem(GtkWidget* it) {
+    gtk_widget_set_cursor(it, nullptr);
+
+    if (auto* source = static_cast<GtkDragSource*>(g_object_get_data(G_OBJECT(it), "xoj-drag-source"))) {
+        gtk_widget_remove_controller(it, GTK_EVENT_CONTROLLER(source));
+        g_object_set_data(G_OBJECT(it), "xoj-drag-source", nullptr);
+    }
+}
+
+void ToolbarAdapter::prepareToolItem(GtkWidget* it) {
+    GdkCursor* cursor = gdk_cursor_new_from_name("grab", nullptr);
+    xoj_assert(cursor);
+    gtk_widget_set_cursor(it, cursor);
+    g_object_unref(cursor);
+
+    GtkDragSource* source = ToolbarDragDropHelper::addDragSource(it);
+    g_object_set_data(G_OBJECT(it), "xoj-drag-source", source);
+
+    g_signal_connect(source, "prepare", G_CALLBACK(toolitemDragPrepare), nullptr);
+    g_signal_connect(source, "drag-begin", G_CALLBACK(toolitemDragBegin), nullptr);
+    g_signal_connect(source, "drag-end", G_CALLBACK(toolitemDragEnd), this);
+}
+#endif
 
 void ToolbarAdapter::showToolbar() {
     // force the toolbar to be shown even if empty
     gtk_widget_show(this->w);
 }
 
+#if GTK_MAJOR_VERSION == 3
 /**
  * Drag a Toolitem from toolbar
  */
@@ -149,6 +206,55 @@ void ToolbarAdapter::toolitemDragEnd(GtkWidget* widget, GdkDragContext* context,
     ToolItemDragCurrentData::clearData();
     gtk_widget_show(widget);
 }
+#else
+/**
+ * Drag a Toolitem from toolbar - supply the payload (read-only, no side effects)
+ */
+GdkContentProvider* ToolbarAdapter::toolitemDragPrepare(GtkDragSource* source, double, double, gpointer) {
+    GtkWidget* widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    ToolItemDragDropData* data = ToolitemDragDrop::metadataGetMetadata(widget);
+    if (data == nullptr) {
+        return nullptr;
+    }
+    return gdk_content_provider_new_typed(ToolbarDragDropHelper::toolItemGType, data);
+}
+
+/**
+ * Drag a Toolitem from toolbar - set the live preview data and icon, hide the source widget
+ */
+void ToolbarAdapter::toolitemDragBegin(GtkDragSource* source, GdkDrag*, gpointer) {
+    GtkWidget* widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    ToolItemDragDropData* data = ToolitemDragDrop::metadataGetMetadata(widget);
+    g_return_if_fail(data != nullptr);
+    ToolItemDragCurrentData::setData(data);
+
+    auto* icon = ToolitemDragDrop::getIcon(data);
+    g_object_ref_sink(icon);
+    ToolbarDragDropHelper::setDragIconFromWidget(source, icon);
+    g_object_unref(icon);
+
+    gtk_widget_hide(widget);
+}
+
+/**
+ * Drag a Toolitem from toolbar STOPPED - `deleteData` tells us whether the move actually
+ * completed, so (unlike GTK3, which removed the item eagerly once the data was merely requested)
+ * the "remove from this toolbar" side effect belongs here.
+ */
+void ToolbarAdapter::toolitemDragEnd(GtkDragSource* source, GdkDrag*, gboolean deleteData, ToolbarAdapter* adapter) {
+    GtkWidget* widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    ToolItemDragDropData* data = ToolitemDragDrop::metadataGetMetadata(widget);
+    ToolItemDragCurrentData::clearData();
+
+    if (deleteData && data != nullptr) {
+        adapter->cleanToolItem(widget);
+        gtk_box_remove(GTK_BOX(adapter->w), widget);
+        adapter->removeFromToolbar(data->item, adapter->toolbarName, data->id);
+    } else {
+        gtk_widget_show(widget);
+    }
+}
+#endif
 
 /**
  * Remove a toolbar item from the tool where it was
@@ -175,6 +281,7 @@ void ToolbarAdapter::removeFromToolbar(AbstractToolItem* item, const string& too
     }
 }
 
+#if GTK_MAJOR_VERSION == 3
 void ToolbarAdapter::toolitemDragDataGet(GtkWidget* widget, GdkDragContext* context, GtkSelectionData* selection_data,
                                          guint info, guint time, ToolbarAdapter* adapter) {
     ToolItemDragDropData* data = ToolitemDragDrop::metadataGetMetadata(widget);
@@ -343,3 +450,115 @@ auto ToolbarAdapter::toolbarGetDropIndex(GtkToolbar* toolbar, gint x, gint y, bo
         return gtk_toolbar_get_drop_index(toolbar, x, wy);
     }
 }
+#else
+/**
+ * A tool item is being dragged over the toolbar. GtkBox has no drop-highlight-item equivalent to
+ * gtk_toolbar_set_drop_highlight_item(), so the live ghost-item preview is dropped for now
+ * (Todo(gtk4): revisit with a custom placeholder widget if the visual feedback is missed) - the
+ * actual drop/reorder mechanics below are unaffected by this.
+ */
+auto ToolbarAdapter::toolbarDragMotionCb(GtkDropTarget* target, double x, double y, ToolbarAdapter* adapter)
+        -> GdkDragAction {
+    return GDK_ACTION_MOVE;
+}
+
+void ToolbarAdapter::toolbarDragLeaveCb(GtkDropTarget* target, ToolbarAdapter* adapter) {}
+
+auto ToolbarAdapter::toolbarDragDropCb(GtkDropTarget* target, const GValue* value, double x, double y,
+                                       ToolbarAdapter* adapter) -> gboolean {
+    auto* d = static_cast<const ToolItemDragDropData*>(g_value_get_pointer(value));
+    g_return_val_if_fail(ToolitemDragDrop::checkToolItemDragDropData(d), false);
+
+    GtkWidget* toolbar = adapter->w;
+    bool horizontal = gtk_orientable_get_orientation(GTK_ORIENTABLE(toolbar)) == GTK_ORIENTATION_HORIZONTAL;
+    gint pos = toolbarGetDropIndex(toolbar, static_cast<gint>(x), static_cast<gint>(y), horizontal);
+    GtkWidget* sibling = nullptr;
+    {
+        gint i = 0;
+        for (GtkWidget* child = gtk_widget_get_first_child(toolbar); child != nullptr && i < pos;
+             child = gtk_widget_get_next_sibling(child), i++) {
+            sibling = child;
+        }
+    }
+
+    if (d->type == TOOL_ITEM_ITEM) {
+        auto it = d->item->createToolItem(horizontal);
+
+        gtk_box_insert_child_after(GTK_BOX(toolbar), it.get(), sibling);
+        adapter->prepareToolItem(it.get());
+
+        ToolbarData* tb = adapter->window->getSelectedToolbar();
+        const char* name = adapter->window->getToolbarName(toolbar);
+
+        string id = d->item->getId();
+
+        int newId = tb->insertItem(name, id, pos);
+        ToolitemDragDrop::attachMetadata(it.get(), newId, d->item);
+    } else if (d->type == TOOL_ITEM_COLOR) {
+        const auto& r = adapter->window->getControl()->getSettings()->getRecolorParameters();
+        auto recolor = r.recolorizeMainView ? std::make_optional(r.recolor) : std::nullopt;
+
+        auto namedColor = adapter->palette.getColorAt(d->paletteColorIndex);
+        auto item = std::make_unique<ColorToolItem>(namedColor, recolor);
+
+        auto it = item->createToolItem(horizontal);
+
+        gtk_box_insert_child_after(GTK_BOX(toolbar), it.get(), sibling);
+        adapter->prepareToolItem(it.get());
+
+        ToolbarData* tb = adapter->window->getSelectedToolbar();
+        const char* name = adapter->window->getToolbarName(toolbar);
+
+        string id = item->getId();
+
+        int newId = tb->insertItem(name, id, pos);
+        ToolitemDragDrop::attachMetadataColor(it.get(), newId, d->paletteColorIndex, item.get());
+
+        adapter->window->getToolMenuHandler()->addColorToolItem(std::move(item));
+    } else if (d->type == TOOL_ITEM_SEPARATOR) {
+        GtkWidget* it = gtk_separator_new(horizontal ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+        gtk_box_insert_child_after(GTK_BOX(toolbar), it, sibling);
+        adapter->prepareToolItem(it);
+
+        ToolbarData* tb = adapter->window->getSelectedToolbar();
+        const char* name = adapter->window->getToolbarName(toolbar);
+
+        int newId = tb->insertItem(name, "SEPARATOR", pos);
+        ToolitemDragDrop::attachMetadata(it, newId, TOOL_ITEM_SEPARATOR);
+    } else if (d->type == TOOL_ITEM_SPACER) {
+        GtkWidget* it = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_hexpand(it, horizontal);
+        gtk_widget_set_vexpand(it, !horizontal);
+        gtk_box_insert_child_after(GTK_BOX(toolbar), it, sibling);
+        adapter->prepareToolItem(it);
+
+        ToolbarData* tb = adapter->window->getSelectedToolbar();
+        const char* name = adapter->window->getToolbarName(toolbar);
+
+        int newId = tb->insertItem(name, "SPACER", pos);
+        ToolitemDragDrop::attachMetadata(it, newId, TOOL_ITEM_SPACER);
+    } else {
+        g_warning("toolbarDragDropCb: ToolItemType %i not handled!", d->type);
+        return false;
+    }
+    return true;
+}
+
+auto ToolbarAdapter::toolbarGetDropIndex(GtkWidget* toolbar, gint x, gint y, bool horizontal) -> gint {
+    gint index = 0;
+    for (GtkWidget* child = gtk_widget_get_first_child(toolbar); child != nullptr;
+         child = gtk_widget_get_next_sibling(child), index++) {
+        graphene_rect_t bounds;
+        if (!gtk_widget_compute_bounds(child, toolbar, &bounds)) {
+            continue;
+        }
+        double mid = horizontal ? (bounds.origin.x + bounds.size.width / 2.0)
+                                : (bounds.origin.y + bounds.size.height / 2.0);
+        double pos = horizontal ? x : y;
+        if (pos < mid) {
+            return index;
+        }
+    }
+    return index;  // append at end
+}
+#endif

@@ -37,7 +37,13 @@ PdfFloatingToolbox::PdfFloatingToolbox(MainWindow* theMainWindow, GtkOverlay* ov
     this->floatingToolbox = theMainWindow->get("pdfFloatingToolbox");
 
     gtk_overlay_add_overlay(overlay, this->floatingToolbox);
+#if GTK_MAJOR_VERSION == 3
     gtk_overlay_set_overlay_pass_through(overlay, this->floatingToolbox, true);
+#else
+    // GtkOverlay's :pass-through child property is replaced by GtkWidget:can-target, with
+    // inverted sense (pass-through == !can-target).
+    gtk_widget_set_can_target(this->floatingToolbox, false);
+#endif
 
     g_signal_connect(overlay, "get-child-position", G_CALLBACK(this->getOverlayPosition), this);
 
@@ -100,8 +106,18 @@ auto PdfFloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widg
         allocation->x = rightOK ? self->position.x + gap : self->position.x - allocation->width - gap;
         allocation->y = bottomOK ? self->position.y + gap : self->position.y - allocation->height - gap;
 
+#if GTK_MAJOR_VERSION == 3
         gtk_widget_translate_coordinates(scrolledWindow, GTK_WIDGET(overlay), allocation->x, allocation->y,
                                          &allocation->x, &allocation->y);
+#else
+        // gtk_widget_translate_coordinates() is deprecated since GTK 4.12 in favor of the
+        // graphene-based gtk_widget_compute_point().
+        graphene_point_t in{static_cast<float>(allocation->x), static_cast<float>(allocation->y)};
+        graphene_point_t out;
+        [[maybe_unused]] gboolean computeOk = gtk_widget_compute_point(scrolledWindow, GTK_WIDGET(overlay), &in, &out);
+        allocation->x = static_cast<int>(out.x);
+        allocation->y = static_cast<int>(out.y);
+#endif
 
         return true;
     }
@@ -137,13 +153,22 @@ void PdfFloatingToolbox::strikethroughCb(GtkButton* button, PdfFloatingToolbox* 
 
 void PdfFloatingToolbox::show() {
     gtk_widget_hide(this->floatingToolbox);  // force showing in new position
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(this->floatingToolbox);
+#else
+    gtk_widget_show(this->floatingToolbox);
+#endif
 }
 
 void PdfFloatingToolbox::copyTextToClipboard() {
-    GtkClipboard* clipboard = gtk_widget_get_clipboard(this->theMainWindow->getWindow());
     if (const std::string& text = this->pdfElemSelection->getSelectedText(); !text.empty()) {
+#if GTK_MAJOR_VERSION == 3
+        GtkClipboard* clipboard = gtk_widget_get_clipboard(this->theMainWindow->getWindow());
         gtk_clipboard_set_text(clipboard, text.c_str(), -1);
+#else
+        GdkClipboard* clipboard = gtk_widget_get_clipboard(this->theMainWindow->getWindow());
+        gdk_clipboard_set_text(clipboard, text.c_str());
+#endif
     }
 }
 

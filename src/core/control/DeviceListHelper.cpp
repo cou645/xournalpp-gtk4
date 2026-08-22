@@ -52,7 +52,13 @@ auto DeviceListHelper::getDeviceList(Settings* settings, bool ignoreTouchDevices
     GdkSeat* defaultSeat = gdk_display_get_default_seat(display);
     GdkDevice* pointer = gdk_seat_get_pointer(defaultSeat);
     GdkSeat* pointerSeat = gdk_device_get_seat(pointer);
+#if GDK_MAJOR_VERSION == 3
     auto* pointerSlaves = gdk_seat_get_slaves(pointerSeat, GDK_SEAT_CAPABILITY_ALL_POINTING);
+#else
+    // GTK4 drops the master/slave device split entirely; gdk_seat_get_devices() replaces
+    // gdk_seat_get_slaves() with the same GList<GdkDevice> return shape.
+    auto* pointerSlaves = gdk_seat_get_devices(pointerSeat, GDK_SEAT_CAPABILITY_ALL_POINTING);
+#endif
     addDevicesToList(deviceList, pointerSlaves, ignoreTouchDevices);
     g_list_free(pointerSlaves);
 
@@ -97,10 +103,14 @@ auto InputDevice::getType() const -> std::string {
             return _("mouse");
         case GDK_SOURCE_PEN:
             return _("pen");
+#if GDK_MAJOR_VERSION == 3
         case GDK_SOURCE_ERASER:
             return _("eraser");
         case GDK_SOURCE_CURSOR:
             return _("cursor");
+#endif
+        // Todo(gtk4): GDK_SOURCE_ERASER/GDK_SOURCE_CURSOR no longer exist - see the matching note
+        // in Settings::getDeviceClassForDevice().
         case GDK_SOURCE_KEYBOARD:
             // not used: filtered above
             return _("keyboard");

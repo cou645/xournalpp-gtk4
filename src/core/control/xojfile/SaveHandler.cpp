@@ -118,6 +118,10 @@ void SaveHandler::visitStroke(XmlPointNode* stroke, const Stroke* s) {
 
     stroke->setAttrib(xoj::xml_attrs::TOOL_STR, StrokeTool::NAMES[t]);
 
+    if (ArrowKind k = s->getArrowKind(); k != ArrowKind::NONE) {
+        stroke->setAttrib(xoj::xml_attrs::ARROW_STR, ArrowKind::NAMES[k]);
+    }
+
     if (t == StrokeTool::PEN) {
         writeTimestamp(stroke, s);
     } else if (t == StrokeTool::HIGHLIGHTER) {
@@ -162,6 +166,12 @@ void SaveHandler::visitStrokeExtended(XmlPointNode* stroke, const Stroke* s) {
 
     if (s->getLineStyle().hasDashes()) {
         stroke->setAttrib(xoj::xml_attrs::STYLE_STR, StrokeStyle::formatStyle(s->getLineStyle()));
+    }
+
+    // Only emit the author for strokes that carry one, so ordinary documents
+    // are unchanged byte-for-byte.
+    if (!s->getAuthor().empty()) {
+        stroke->setAttrib(xoj::xml_attrs::AUTHOR_STR, s->getAuthor().c_str());
     }
 }
 

@@ -15,12 +15,21 @@
 
 G_DEFINE_TYPE(ZoomCallib, zoomcallib, GTK_TYPE_WIDGET);
 
+#if GTK_MAJOR_VERSION == 3
 static void zoomcallib_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width);
 static void zoomcallib_get_preferred_height(GtkWidget* widget, gint* minimal_height, gint* natural_height);
 
 static void zoomcallib_size_allocate(GtkWidget* widget, GtkAllocation* allocation);
 static void zoomcallib_realize(GtkWidget* widget);
 static auto zoomcallib_draw(GtkWidget* widget, cairo_t* cr) -> gboolean;
+#else
+// No realize override: only toplevels own a GdkSurface in GTK4, so the manual GdkWindow creation
+// zoomcallib_realize() did under GTK3 is gone entirely, not just replaced.
+static void zoomcallib_measure(GtkWidget* widget, GtkOrientation orientation, int for_size, int* minimum,
+                               int* natural, int* minimum_baseline, int* natural_baseline);
+static void zoomcallib_size_allocate(GtkWidget* widget, int width, int height, int baseline);
+static void zoomcallib_snapshot(GtkWidget* widget, GtkSnapshot* snapshot);
+#endif
 
 void zoomcallib_set_val(ZoomCallib* callib, gint val) {
     callib->val = val;
@@ -37,16 +46,23 @@ static void zoomcallib_class_init(ZoomCallibClass* klass) {
 
     widget_class = reinterpret_cast<GtkWidgetClass*>(klass);
 
+#if GTK_MAJOR_VERSION == 3
     widget_class->realize = zoomcallib_realize;
     widget_class->size_allocate = zoomcallib_size_allocate;
 
     widget_class->draw = zoomcallib_draw;
     widget_class->get_preferred_width = zoomcallib_get_preferred_width;
     widget_class->get_preferred_height = zoomcallib_get_preferred_height;
+#else
+    widget_class->measure = zoomcallib_measure;
+    widget_class->size_allocate = zoomcallib_size_allocate;
+    widget_class->snapshot = zoomcallib_snapshot;
+#endif
 }
 
 static void zoomcallib_init(ZoomCallib* zc) { zc->val = 72; }
 
+#if GTK_MAJOR_VERSION == 3
 static void zoomcallib_get_preferred_width(GtkWidget* widget, gint* minimal_width, gint* natural_width) {
     *minimal_width = *natural_width = 200;
 }
@@ -95,7 +111,21 @@ static void zoomcallib_realize(GtkWidget* widget) {
 
     gdk_window_set_user_data(gtk_widget_get_window(widget), widget);
 }
+#else
+static void zoomcallib_measure(GtkWidget* widget, GtkOrientation orientation, int for_size, int* minimum,
+                               int* natural, int* minimum_baseline, int* natural_baseline) {
+    *minimum_baseline = *natural_baseline = -1;
+    *minimum = *natural = orientation == GTK_ORIENTATION_HORIZONTAL ? 200 : 75;
+}
 
+static void zoomcallib_size_allocate(GtkWidget* widget, int width, int height, int baseline) {
+    g_return_if_fail(IS_ZOOM_CALLIB(widget));
+    // No window to move/resize (see the removed zoomcallib_realize()), and the base class tracks
+    // the allocation itself now - nothing else to do here.
+}
+#endif
+
+#if GTK_MAJOR_VERSION == 3
 static auto zoomcallib_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
     if (!IS_ZOOM_CALLIB(widget)) {
         g_message("zoomcallib_draw without a ZoomCallib");
@@ -153,3 +183,65 @@ static auto zoomcallib_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
 
     return true;
 }
+#else
+static void zoomcallib_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
+    if (!IS_ZOOM_CALLIB(widget)) {
+        g_message("zoomcallib_snapshot without a ZoomCallib");
+    }
+
+    int widgetWidth = gtk_widget_get_width(widget);
+    int widgetHeight = gtk_widget_get_height(widget);
+    graphene_rect_t bounds =
+            GRAPHENE_RECT_INIT(0, 0, static_cast<float>(widgetWidth), static_cast<float>(widgetHeight));
+    cairo_t* cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+
+    cairo_text_extents_t extents;
+
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_paint(cr);
+
+    gdouble hafCm = (ZOOM_CALLIB(widget)->val / 2.54) / 2;
+
+    int h = widgetHeight;
+    int height = 50;
+    if (h < height) {
+        height = widgetHeight - 10;
+    }
+
+
+    cairo_select_font_face(cr, "Serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(cr, 13);
+
+    auto cx = [x_base = 2, hafCm](int i) { return x_base + i * hafCm; };
+    for (int i = 0; cx(i) < widgetWidth; ++i) {
+        gdouble x = cx(i);
+
+        int y = 0;
+        if (i % 2 == 0) {
+            cairo_set_source_rgb(cr, 0, 0, 0);
+            y = height - 3;
+        } else {
+            cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+            y = height - 17;
+        }
+
+        cairo_rectangle(cr, x, 2 + h - y, 1, y);
+
+        cairo_fill(cr);
+
+        if (i % 2 == 0 && i != 0 && x < widgetWidth - 20) {
+            cairo_set_source_rgb(cr, 0, 0, 0);
+
+            char* txt = g_strdup_printf("%i", i / 2);
+            cairo_text_extents(cr, txt, &extents);
+
+            cairo_move_to(cr, x - extents.width / 2, h - y - 3);
+
+            cairo_show_text(cr, txt);
+            g_free(txt);
+        }
+    }
+
+    cairo_destroy(cr);
+}
+#endif

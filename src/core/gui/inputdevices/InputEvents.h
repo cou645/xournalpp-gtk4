@@ -16,6 +16,7 @@
 
 #include <gdk/gdk.h>  // for GdkEvent, gdk_event_free, gdk_event_copy
 #include <glib.h>     // for gdouble, gchar, guint, guint32
+#include <gtk/gtk.h>  // for GtkWidget
 
 #include "model/Point.h"  // for Point::NO_PRESSURE
 #include "util/Point.h"
@@ -48,14 +49,22 @@ enum InputDeviceClass {
 };
 
 struct GdkEventGuard {
+#if GDK_MAJOR_VERSION == 3
     static inline GdkEvent* safeRef(GdkEvent* source) { return gdk_event_copy(source); }
+    static inline void releaseEvent(GdkEvent* event) { gdk_event_free(event); }
+#else
+    // GdkEvent is an opaque refcounted type in GTK4: gdk_event_ref() is O(1), unlike GTK3's deep
+    // gdk_event_copy().
+    static inline GdkEvent* safeRef(GdkEvent* source) { return source ? gdk_event_ref(source) : nullptr; }
+    static inline void releaseEvent(GdkEvent* event) { gdk_event_unref(event); }
+#endif
 
     GdkEventGuard() = default;
 
-    [[maybe_unused]] explicit GdkEventGuard(GdkEvent* source): event(safeRef(source), &gdk_event_free) {}
+    [[maybe_unused]] explicit GdkEventGuard(GdkEvent* source): event(safeRef(source), &releaseEvent) {}
 
     GdkEventGuard& operator=(GdkEvent* source) {
-        event = {safeRef(source), &gdk_event_free};
+        event = {safeRef(source), &releaseEvent};
         return *this;
     }
 
@@ -100,5 +109,5 @@ struct InputEvents {
     static InputDeviceClass translateDeviceType(const std::string& name, GdkInputSource source, Settings* settings);
 
     static InputEvent translateEvent(GdkEvent* sourceEvent, Settings* settings,
-                                     const xoj::util::Point<double>& relativeOffset);
+                                     const xoj::util::Point<double>& relativeOffset, GtkWidget* widget);
 };

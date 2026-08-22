@@ -45,6 +45,12 @@ constexpr auto TOOL_STR = u8"tool";
 constexpr auto PRESSURES_STR = u8"pressures";
 constexpr auto FILL_STR = u8"fill";
 constexpr auto CAPSTYLE_STR = u8"capStyle";
+/// Patch 15.2: see Stroke::hasSnappableTip()'s own doc comment.
+constexpr auto SNAPPABLE_TIP_STR = u8"snappableTip";
+/// Patch 15.6: see Stroke::isArrowHeadInverted()'s own doc comment.
+constexpr auto ARROWHEAD_INVERTED_STR = u8"arrowHeadInverted";
+constexpr auto ARROW_STR = u8"arrow";  // absent = not an arrow; see ArrowKind::NAMES for the other values
+constexpr auto AUTHOR_STR = u8"author";  // collaboration authorship
 
 // text
 constexpr auto FONT_STR = u8"font";  // also in link

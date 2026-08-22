@@ -80,21 +80,27 @@ static gboolean keyboardCallback(GtkEventControllerKey* self, guint keyval, guin
 
 InputContext::~InputContext() {
     // Destructor is called in xournal_widget_dispose, so it can still accept events
+#if GTK_MAJOR_VERSION == 3
     g_signal_handler_disconnect(this->widget, signal_id);
+#else
+    g_signal_handler_disconnect(this->legacyController, signal_id);
+#endif
 }
 
 void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
                            std::optional<std::function<void(GdkEvent*)>> logfunction) {
     xoj_assert(!this->widget && pWidget);
     this->widget = pWidget;
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_set_support_multidevice(widget, true);
+#endif  // multidevice support is always on in GTK4, no widget opt-in needed
 
     if (connectKeyboardHandler) {
 #if GTK_MAJOR_VERSION == 3
         auto* keyCtrl = gtk_event_controller_key_new(widget);
 #else
         auto* keyCtrl = gtk_event_controller_key_new();
-        gtk_widget_add_controller(keyCtrl);
+        gtk_widget_add_controller(widget, keyCtrl);
 #endif
 
         g_signal_connect(keyCtrl, "key-pressed", G_CALLBACK(keyboardCallback<&KeyboardInputHandler::keyPressed>),
@@ -103,6 +109,7 @@ void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
                          keyboardHandler.get());
     }
 
+#if GTK_MAJOR_VERSION == 3
     int mask =
             // Allow scrolling
             GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK |
@@ -112,7 +119,6 @@ void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
             GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_PROXIMITY_IN_MASK | GDK_PROXIMITY_OUT_MASK;
 
     gtk_widget_add_events(pWidget, mask);
-
 
     if (!logfunction) {
         signal_id =
@@ -133,12 +139,46 @@ void InputContext::connect(GtkWidget* pWidget, bool connectKeyboardHandler,
                 }),
                 new D{this, logfunction.value()}, xoj::util::closure_notify_cb<D>, GConnectFlags(0));
     }
+#else
+    // GTK4 controllers implicitly request the events they need; there is no widget-wide event
+    // mask to set. GtkEventControllerLegacy is the documented fallback for code (like ours) that
+    // dispatches many event types itself instead of using a dedicated gesture per event kind.
+    this->legacyController = gtk_event_controller_legacy_new();
+    gtk_widget_add_controller(pWidget, this->legacyController);
+
+    if (!logfunction) {
+        signal_id = g_signal_connect(this->legacyController, "event",
+                                     G_CALLBACK(+[](GtkEventControllerLegacy*, GdkEvent* event, gpointer self) {
+                                         return static_cast<InputContext*>(self)->handle(event);
+                                     }),
+                                     this);
+    } else {
+        struct D {
+            InputContext* self;
+            std::function<void(GdkEvent*)> logfunction;
+        };
+        signal_id = g_signal_connect_data(
+                this->legacyController, "event",
+                G_CALLBACK(+[](GtkEventControllerLegacy*, GdkEvent* event, gpointer d) {
+                    auto* data = static_cast<D*>(d);
+                    data->logfunction(event);
+                    return data->self->handle(event);
+                }),
+                new D{this, logfunction.value()}, xoj::util::closure_notify_cb<D>, GConnectFlags(0));
+    }
+#endif
 }
 
 auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
     printDebug(sourceEvent);
 
+#if GTK_MAJOR_VERSION == 3
     GdkDevice* sourceDevice = gdk_event_get_source_device(sourceEvent);
+#else
+    // GTK4 dropped the virtual "master"/physical "slave" device split (and with it the synthetic
+    // "core pointer" indirection) - the event's device is already the physical source device.
+    GdkDevice* sourceDevice = gdk_event_get_device(sourceEvent);
+#endif
     if (sourceDevice == NULL) {
         return false;
     }
@@ -155,11 +195,17 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
                     xoj::util::Point<double>{
                             gtk_adjustment_get_value(GTK_XOURNAL(this->view->getWidget())->hadjustment),
                             gtk_adjustment_get_value(GTK_XOURNAL(this->view->getWidget())->vadjustment)} :
-                    xoj::util::Point<double>{0., 0.});
+                    xoj::util::Point<double>{0., 0.},
+            this->widget);
 
     // Add the device to the list of known devices if it is currently unknown
-    if (gdk_device_get_device_type(sourceDevice) != GDK_DEVICE_TYPE_MASTER &&
-        this->knownDevices.find(std::string(event.deviceName)) == this->knownDevices.end()) {
+#if GTK_MAJOR_VERSION == 3
+    bool isPhysicalDevice = gdk_device_get_device_type(sourceDevice) != GDK_DEVICE_TYPE_MASTER;
+#else
+    // Every GdkDevice is a physical device in GTK4 - there is no virtual/master device to exclude.
+    bool isPhysicalDevice = true;
+#endif
+    if (isPhysicalDevice && this->knownDevices.find(std::string(event.deviceName)) == this->knownDevices.end()) {
 
         this->knownDevices.insert(std::string(event.deviceName));
         this->getSettings()->transactionStart();

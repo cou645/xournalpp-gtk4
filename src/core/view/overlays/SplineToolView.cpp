@@ -85,6 +85,36 @@ void SplineToolView::draw(cairo_t* cr) const {
     }
     cairo_stroke(cr);
 
+    // Ordinary (green/pink) alignment guide(s) for the moving point (patch 8.9) - green for a
+    // center match, pink for an edge match, matching EditSelection's own color convention.
+    if (data->guideX || data->guideY) {
+        cairo_save(cr);
+        cairo_set_line_width(cr, lineWidth);
+        if (data->guideX) {
+            const auto& g = *data->guideX;
+            if (g.isCenter) {
+                cairo_set_source_rgb(cr, 0.0, 0.8, 0.2);  // green
+            } else {
+                cairo_set_source_rgb(cr, 1.0, 0.0, 0.8);  // bright pink
+            }
+            cairo_move_to(cr, g.coordinate, g.from);
+            cairo_line_to(cr, g.coordinate, g.to);
+            cairo_stroke(cr);
+        }
+        if (data->guideY) {
+            const auto& g = *data->guideY;
+            if (g.isCenter) {
+                cairo_set_source_rgb(cr, 0.0, 0.8, 0.2);  // green
+            } else {
+                cairo_set_source_rgb(cr, 1.0, 0.0, 0.8);  // bright pink
+            }
+            cairo_move_to(cr, g.from, g.coordinate);
+            cairo_line_to(cr, g.to, g.coordinate);
+            cairo_stroke(cr);
+        }
+        cairo_restore(cr);
+    }
+
     this->drawSpline(cr, data.value());
 }
 

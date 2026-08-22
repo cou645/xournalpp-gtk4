@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>  // for optional
 #include <string>  // for string
 #include <vector>  // for vector
 
@@ -74,6 +75,12 @@ private:
     void loadSlider(const char* name, double value);
     double getSlider(const char* name);
 
+    /// Patch 10.10.2: generic helpers for a plain GtkEntry holding a floating-point value, following
+    /// the same pattern as loadSlider()/getSlider() above. getDoubleEntry() returns std::nullopt if
+    /// the text isn't a valid number, so the caller can silently keep the previous value on save.
+    void loadDoubleEntry(const char* name, double value);
+    std::optional<double> getDoubleEntry(const char* name);
+
     void initMouseButtonEvents(GladeSearchpath* gladeSearchPath);
 
     void showStabilizerAvMethodOptions(StrokeStabilizer::AveragingMethod method);
@@ -88,6 +95,10 @@ private:
 #ifdef ENABLE_AUDIO
     std::vector<DeviceInfo> audioInputDevices;
     std::vector<DeviceInfo> audioOutputDevices;
+    // GtkFileChooserButton is removed in GTK4 (see selectAudioFolder()); this tracks the
+    // currently-selected folder in its place, since a plain GtkButton has no such state itself.
+    fs::path audioFolder;
+    void selectAudioFolder();
 #endif
 
     Builder builder;

@@ -40,6 +40,17 @@ class SplineToolView;
 };  // namespace xoj::view
 
 /**
+ * @brief A single alignment guide line for the spline's moving point (patch 8.9): connects `currPoint`
+ * to whichever other element's edge or center it is currently aligned with, on one axis.
+ */
+struct SplineAlignmentGuide {
+    double coordinate;
+    double from;
+    double to;
+    bool isCenter;
+};
+
+/**
  * @brief Helper structure for communication with the views
  */
 struct SplineHandlerData {
@@ -48,6 +59,8 @@ struct SplineHandlerData {
     const Point& currPoint;
     double knotsAttractionRadius;
     bool closedSpline;
+    const std::optional<SplineAlignmentGuide>& guideX;
+    const std::optional<SplineAlignmentGuide>& guideY;
 };
 
 /**
@@ -122,6 +135,12 @@ private:
     bool isButtonPressed = false;
     bool inFirstKnotAttractionZone = false;
     SnapToGridInputHandler snappingHandler;
+
+    /// Active ordinary (green/pink) alignment guides for currPoint (patch 8.9), if any - competes,
+    /// axis by axis, with the angle/distance snap already provided by snappingHandler; whichever is
+    /// closer to the raw cursor position wins for that axis.
+    std::optional<SplineAlignmentGuide> activeGuideX;
+    std::optional<SplineAlignmentGuide> activeGuideY;
 
     std::shared_ptr<xoj::util::DispatchPool<xoj::view::SplineToolView>> viewPool;
 

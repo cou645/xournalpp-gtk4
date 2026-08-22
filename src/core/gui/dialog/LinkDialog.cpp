@@ -3,6 +3,7 @@
 #include "control/Control.h"           // for Control
 #include "gui/Builder.h"               // for Builder
 #include "gui/GladeSearchpath.h"       // for GladeSearchPath
+#include "util/gtk4_helper.h"          // for gtk_editable_set_text
 #include "util/raii/CStringWrapper.h"  // for OwnedCString
 
 constexpr auto UI_FILE = "linkDialog.glade";
@@ -65,7 +66,7 @@ void LinkDialog::preset(XojFont font, std::string text, std::string url, LinkAli
     gtk_text_buffer_insert(textBuffer, &start, text.c_str(), static_cast<int>(text.length()));
     gtk_text_view_set_buffer(this->textInput, textBuffer);
     URLPrefix prefix = this->identifyAndShortenURL(url);
-    gtk_entry_set_text(this->urlInput, url.c_str());
+    gtk_editable_set_text(GTK_EDITABLE(this->urlInput), url.c_str());
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(this->linkTypeChooser), std::to_string(static_cast<int>(prefix)).c_str());
     std::string fontName = font.getName() + " " + std::to_string(font.getSize());
     gtk_font_chooser_set_font(this->fontChooser, fontName.c_str());
@@ -92,7 +93,7 @@ void LinkDialog::okButtonPressed(GtkButton* btn) {
         this->linkText = "Link";
     }
 
-    this->linkURL = std::string(gtk_entry_get_text(this->urlInput));
+    this->linkURL = std::string(gtk_editable_get_text(GTK_EDITABLE(this->urlInput)));
     if (!this->isUrlValid(this->linkURL)) {
         this->linkURL = PLACEHOLDER_HTTPS;
     }
@@ -110,11 +111,23 @@ bool LinkDialog::isUrlValid(const std::string& url) { return !url.empty(); }
 
 void LinkDialog::textChanged(GtkTextBuffer* buffer) {
     gint lot = gtk_text_buffer_get_line_count(buffer);
+#if GTK_MAJOR_VERSION == 3
     int width, height;
     gtk_window_get_size(this->linkDialog.get(), &width, &height);
+#else
+    // GTK4 drops gtk_window_get_size()/gtk_window_resize(): current size comes from the widget
+    // itself, and re-requesting a size is done via gtk_window_set_default_size() rather than an
+    // imperative resize (the window manager has final say either way).
+    int width = gtk_widget_get_width(GTK_WIDGET(this->linkDialog.get()));
+    int height = gtk_widget_get_height(GTK_WIDGET(this->linkDialog.get()));
+#endif
     height = DEFAULT_HEIGHT + (std::max(0, (lot - INITIAL_NUMBER_OF_LINES + 1)) * getLineHeight());
     height = std::min(height, this->maxDialogHeight);
+#if GTK_MAJOR_VERSION == 3
     gtk_window_resize(this->linkDialog.get(), width, height);
+#else
+    gtk_window_set_default_size(this->linkDialog.get(), width, height);
+#endif
 }
 
 void LinkDialog::layoutToggled(LinkAlignment layout) {
@@ -171,11 +184,27 @@ URLPrefix LinkDialog::identifyAndShortenURL(std::string& url) {
 }
 
 void LinkDialog::setMaxDialogHeight(GtkWindow* window) {
-    GdkScreen* screen = gtk_window_get_screen(window);
-    gint monitorID = gdk_screen_get_primary_monitor(screen);
-    GdkRectangle monitor;
-    gdk_screen_get_monitor_geometry(screen, monitorID, &monitor);
-    this->maxDialogHeight = static_cast<int>(static_cast<float>(monitor.height) * MAX_HEIGHT_RATIO);
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+#if GTK_MAJOR_VERSION == 3
+    GdkMonitor* monitor = gdk_display_get_primary_monitor(display);
+    if (monitor == nullptr) {
+        monitor = gdk_display_get_monitor(display, 0);
+    }
+    GdkRectangle geometry;
+    gdk_monitor_get_geometry(monitor, &geometry);
+    this->maxDialogHeight = static_cast<int>(static_cast<float>(geometry.height) * MAX_HEIGHT_RATIO);
+#else
+    // GTK4 drops the "primary monitor" concept entirely (gdk_display_get_primary_monitor and
+    // indexed gdk_display_get_monitor are both gone); fall back to whatever monitor is first in
+    // the display's monitor list.
+    GListModel* monitors = gdk_display_get_monitors(display);
+    if (GdkMonitor* monitor = GDK_MONITOR(g_list_model_get_item(monitors, 0)); monitor != nullptr) {
+        GdkRectangle geometry;
+        gdk_monitor_get_geometry(monitor, &geometry);
+        this->maxDialogHeight = static_cast<int>(static_cast<float>(geometry.height) * MAX_HEIGHT_RATIO);
+        g_object_unref(monitor);
+    }
+#endif
 }
 
 int LinkDialog::getLineHeight() {

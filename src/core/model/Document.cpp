@@ -170,8 +170,20 @@ auto Document::createSaveFilename(DocumentType type, std::u8string_view defaultS
 
     auto format_str = preprocessFormatString(wildcardString.empty() ? defaultSaveName.data() : wildcardString);
 
+    // std::wstring_convert is deprecated since C++17; the project already has a "Todo (cpp20): use
+    // <format>" marker here for a proper future rewrite. Suppress the warning at this specific,
+    // known usage rather than reimplement the UTF-8<->wide conversion now (risk of subtly changing
+    // filename encoding behavior on some platforms).
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
     auto format = converter.from_bytes(char_cast(format_str).data());
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
 
     // Todo (cpp20): use <format>
     std::wostringstream ss;

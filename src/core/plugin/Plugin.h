@@ -198,6 +198,8 @@ public:
     /// Execute lua function
     auto callFunction(const std::string& fnc, ptrdiff_t mode = std::numeric_limits<ptrdiff_t>::max()) -> bool;
     auto callFunction(const std::string& fnc, const char* s) -> bool;
+    /// Like callFunction(fnc, s) but silently skips if the function is not defined in this plugin
+    auto callFunctionIfDefined(const std::string& fnc, const char* s) -> bool;
 
 private:
     Control* control;                                      ///< The main controller

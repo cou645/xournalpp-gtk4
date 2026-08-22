@@ -38,6 +38,10 @@
 
 #include "StrokeStabilizer.h"  // for Base, get
 
+#include <cstdio>
+#include <sstream>
+#include "plugin/PluginController.h"
+
 using xoj::util::Rectangle;
 
 StrokeHandler::StrokeHandler(Control* control, const PageRef& page):
@@ -200,10 +204,40 @@ void StrokeHandler::onButtonReleaseEvent(const PositionInputData& pos, double zo
     }
 
     auto ptr = stroke.get();
+
+    // Stamp collaboration authorship on locally-drawn strokes, so the saved
+    // .xopp and remote participants know who made them. Empty when not in a
+    // collaboration session, which leaves ordinary drawing untouched.
+    ptr->setAuthor(control->getCollabAuthor());
+
     Document* doc = control->getDocument();
     doc->lock();
     layer->addElement(std::move(stroke));
     doc->unlock();
+
+    // Fire onStrokeFinished in Lua plugins
+    if (auto* pc = control->getPluginController()) {
+        auto c = ptr->getColor();
+        auto w = ptr->getWidth();
+        auto n = ptr->getPointCount();
+        auto pno = control->getCurrentPageNo();
+        std::ostringstream js;
+        js << "{\"color\":\"#";
+        char hexbuf[7];
+        std::snprintf(hexbuf, sizeof(hexbuf), "%02x%02x%02x", c.red, c.green, c.blue);
+        js << hexbuf;
+        js << "\",\"width\":" << w
+           << ",\"page\":" << (pno + 1)
+           << ",\"author\":\"" << ptr->getAuthor()
+           << "\",\"points\":[";
+        for (size_t i = 0; i < n; ++i) {
+            auto p = ptr->getPoint(i);
+            if (i) js << ',';
+            js << '[' << p.x << ',' << p.y << ']';
+        }
+        js << "]}";
+        pc->fireStrokeFinished(js.str());
+    }
 
     // Blitt the stroke to the page's buffer and delete all views.
     // Passing the empty Range() as no actual redrawing is necessary at this point

@@ -26,10 +26,27 @@ FloatingToolbox::FloatingToolbox(MainWindow* theMainWindow, GtkOverlay* overlay)
     this->floatingToolboxState = recalcSize;
 
     gtk_overlay_add_overlay(overlay, this->floatingToolbox);
+#if GTK_MAJOR_VERSION == 3
     gtk_overlay_set_overlay_pass_through(overlay, this->floatingToolbox, true);
     gtk_widget_add_events(this->floatingToolbox, GDK_LEAVE_NOTIFY_MASK);
     g_signal_connect(this->floatingToolbox, "leave-notify-event",
                      xoj::util::wrap_for_g_callback_v<handleLeaveFloatingToolbox>, this);
+#else
+    // GtkOverlay's :pass-through child property is replaced by GtkWidget:can-target, with
+    // inverted sense (pass-through == !can-target).
+    gtk_widget_set_can_target(this->floatingToolbox, false);
+    // "leave-notify-event" is gone; GtkEventControllerMotion's "leave" signal is the GTK4
+    // replacement for detecting the pointer leaving a widget.
+    GtkEventController* leaveCtrl = gtk_event_controller_motion_new();
+    gtk_widget_add_controller(this->floatingToolbox, leaveCtrl);
+    g_signal_connect(leaveCtrl, "leave", G_CALLBACK(+[](GtkEventControllerMotion*, gpointer data) {
+                         auto* self = static_cast<FloatingToolbox*>(data);
+                         if (self->floatingToolboxState != configuration) {
+                             self->hide();
+                         }
+                     }),
+                     this);
+#endif
     // position overlay widgets
     g_signal_connect(overlay, "get-child-position", xoj::util::wrap_for_g_callback_v<getOverlayPosition>, this);
 }
@@ -77,8 +94,12 @@ auto FloatingToolbox::floatingToolboxActivated() -> bool {
 
 auto FloatingToolbox::hasWidgets() -> bool {
     for (int index = TBFloatFirst; index <= TBFloatLast; index++) {
-        GtkToolbar* toolbar1 = GTK_TOOLBAR(this->mainWindow->get(TOOLBAR_DEFINITIONS[index].guiName));
-        if (gtk_toolbar_get_n_items(toolbar1) > 0) {
+        GtkWidget* toolbar1 = this->mainWindow->get(TOOLBAR_DEFINITIONS[index].guiName);
+#if GTK_MAJOR_VERSION == 3
+        if (gtk_toolbar_get_n_items(GTK_TOOLBAR(toolbar1)) > 0) {
+#else
+        if (gtk_widget_get_first_child(toolbar1) != nullptr) {
+#endif
             return true;
         }
     }
@@ -95,7 +116,11 @@ void FloatingToolbox::showForConfiguration() {
 
 
 void FloatingToolbox::show() {
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_show_all(this->floatingToolbox);
+#else
+    gtk_widget_set_visible(this->floatingToolbox, true);
+#endif
     gtk_widget_set_visible(this->mainWindow->get("labelFloatingToolbox"), this->floatingToolboxState == configuration);
     gtk_widget_set_visible(this->mainWindow->get("showIfEmpty"),
                            this->floatingToolboxState != configuration && !hasWidgets());
@@ -130,13 +155,32 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
         return false;
     }
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_get_allocation(widget, allocation);
+#else
+    // GTK4 drops gtk_widget_get_allocation(); only width/height are read below (x/y are always
+    // overwritten by the switch statement further down), so the current allocated size suffices.
+    allocation->x = 0;
+    allocation->y = 0;
+    allocation->width = gtk_widget_get_width(widget);
+    allocation->height = gtk_widget_get_height(widget);
+#endif
 
     if (self->floatingToolboxState != noChange || allocation->height < 2) {
+#if GTK_MAJOR_VERSION == 3
         GtkRequisition natural;
         gtk_widget_get_preferred_size(widget, nullptr, &natural);
         allocation->width = natural.width;
         allocation->height = natural.height;
+#else
+        int naturalWidth, naturalHeight, dummyMin, dummyBaseline;
+        gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, &dummyMin, &naturalWidth, &dummyBaseline,
+                           &dummyBaseline);
+        gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, -1, &dummyMin, &naturalHeight, &dummyBaseline,
+                           &dummyBaseline);
+        allocation->width = naturalWidth;
+        allocation->height = naturalHeight;
+#endif
     }
 
     GtkWidget* scrolledWindow =
@@ -174,8 +218,18 @@ auto FloatingToolbox::getOverlayPosition(GtkOverlay* overlay, GtkWidget* widget,
             break;
     }
 
+#if GTK_MAJOR_VERSION == 3
     gtk_widget_translate_coordinates(scrolledWindow, GTK_WIDGET(overlay), allocation->x, allocation->y, &allocation->x,
                                      &allocation->y);
+#else
+    // gtk_widget_translate_coordinates() is deprecated since GTK 4.12 in favor of the
+    // graphene-based gtk_widget_compute_point().
+    graphene_point_t in{static_cast<float>(allocation->x), static_cast<float>(allocation->y)};
+    graphene_point_t out;
+    [[maybe_unused]] gboolean computeOk = gtk_widget_compute_point(scrolledWindow, GTK_WIDGET(overlay), &in, &out);
+    allocation->x = static_cast<int>(out.x);
+    allocation->y = static_cast<int>(out.y);
+#endif
 
     return true;
 }

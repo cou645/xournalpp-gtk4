@@ -7,6 +7,7 @@
 #include "model/Document.h"
 #include "model/Element.h"    // for Element
 #include "model/PageRef.h"    // for PageRef
+#include "model/Stroke.h"     // for Stroke, ArrowKind
 #include "model/XojPage.h"    // for XojPage
 #include "undo/UndoAction.h"  // for UndoAction
 #include "util/Range.h"       // for Range
@@ -51,6 +52,14 @@ void ScaleUndoAction::applyScale(double fx, double fy, bool restoreLineWidth, Do
         r.addPoint(e->getX(), e->getY());
         r.addPoint(e->getX() + e->getElementWidth(), e->getY() + e->getElementHeight());
         e->scale(this->x0, this->y0, fx, fy, this->rotation, restoreLineWidth);
+        if (auto* stroke = dynamic_cast<Stroke*>(e)) {
+            // A naive affine transform of an arrow's points distorts its head under non-uniform
+            // scaling (the stroke width only scales by the geometric mean of fx/fy, see
+            // Stroke::scale()). Regenerate the head geometry from scratch instead, using the
+            // now-scaled shaft endpoints and width. Runs on both redo and undo, so the head always
+            // matches the current size - no separate undo step needed.
+            stroke->regenerateArrowHeadIfApplicable();
+        }
         r.addPoint(e->getX(), e->getY());
         r.addPoint(e->getX() + e->getElementWidth(), e->getY() + e->getElementHeight());
     }

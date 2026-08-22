@@ -186,16 +186,12 @@ int main(int argc, char* argv[]) {
         if (err) {
             logMessage((_F("xoj-preview-extractor: could not find icon \"{1}\"") % iconName).str(), true);
         } else {
-            rsvg_handle_set_dpi(handle, 90);  // does the dpi matter for an icon overlay?
-            // Render at bottom right
+            rsvg_handle_set_dpi(handle, 90);
+            // Render at bottom right (compat with librsvg < 2.46)
             cairo_t* cr = cairo_create(thumbnail);
-            const RsvgRectangle viewport{width - iconSize, height - iconSize, iconSize, iconSize};
-            GError* error = nullptr;
-            rsvg_handle_render_document(handle, cr, &viewport, &error);
-            if (error != nullptr) {
-                g_warning("Could not render the icon");
-                g_clear_error(&error);
-            }
+            cairo_translate(cr, width - iconSize, height - iconSize);
+            cairo_scale(cr, iconSize, iconSize);
+            rsvg_handle_render_cairo(handle, cr);
         }
         cairo_surface_write_to_png(thumbnail, argv[2]);
     } else {

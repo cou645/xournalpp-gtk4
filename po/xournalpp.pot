@@ -1600,6 +1600,10 @@ msgstr ""
 msgid "Grid Snapping"
 msgstr ""
 
+#: ../ui/mainmenubar.xml:159 ../ui/settings.glade:5766
+msgid "Object Alignment Snapping"
+msgstr ""
+
 #: ../src/core/gui/toolbarMenubar/ToolMenuHandler.cpp:326
 msgid "Paired pages"
 msgstr ""
@@ -2503,6 +2507,7 @@ msgstr ""
 
 #: ../ui/exportSettings.glade:53 ../ui/settings.glade:260
 #: ../ui/settings.glade:277 ../ui/settings.glade:3816
+#: ../ui/latexSettings.glade:636
 msgid "None"
 msgstr ""
 
@@ -2737,6 +2742,40 @@ msgstr ""
 
 #: ../ui/latexSettings.glade:619
 msgid "Automatically confirm on editor exit"
+msgstr ""
+
+#: ../ui/latexSettings.glade:548
+msgid "Enable autocompletion"
+msgstr ""
+
+#: ../ui/latexSettings.glade:570
+msgid "Trigger after"
+msgstr ""
+
+#: ../ui/latexSettings.glade:598
+msgid "letter(s) typed"
+msgstr ""
+
+#: ../ui/latexSettings.glade:623
+msgid "Trailing placeholder after completion:"
+msgstr ""
+
+#: ../ui/latexSettings.glade:658
+msgid "Allow cursor navigation alone to trigger the popup"
+msgstr ""
+
+#: ../ui/latexSettings.glade:675
+msgid ""
+"The dictionary can be edited to add your own terms - the higher up a term "
+"appears in the file, the higher its priority during completion."
+msgstr ""
+
+#: ../ui/latexSettings.glade:686
+msgid "Open dictionary"
+msgstr ""
+
+#: ../ui/latexSettings.glade:704
+msgid "Autocompletion"
 msgstr ""
 
 #: ../ui/latexSettings.glade:649
@@ -3922,7 +3961,7 @@ msgid ""
 "you have the shape recognizer turned on while writing."
 msgstr ""
 
-#: ../ui/settings.glade:5296
+#: ../ui/settings.glade:5296 ../ui/settings.glade:6741
 msgid "Snapping"
 msgstr ""
 
@@ -4920,4 +4959,185 @@ msgstr ""
 
 #: ../resources-templates/com.github.xournalpp.xournalpp.xml.in:12
 msgid "Xournal++ page template file"
+msgstr ""
+
+#: ../ui/settings.glade:5766
+msgid "Equidistant assist"
+msgstr ""
+
+#: ../ui/settings.glade:5785
+msgid "<i>Snaps a moved object into the same spacing as two other objects that are already evenly spaced apart.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5799
+msgid "Page centering assist"
+msgstr ""
+
+#: ../ui/settings.glade:5818
+msgid "<i>Snaps an object to the horizontal center of the page.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5832
+msgid "Coordinate system assist"
+msgstr ""
+
+#: ../ui/settings.glade:5851
+msgid "<i>While drawing a straight line or arrow, shows a guide and snaps to match the length of another line it crosses at a right angle.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5865
+msgid "Circle assist"
+msgstr ""
+
+#: ../ui/settings.glade:5884
+msgid "<i>While drawing an ellipse, snaps its bounding box to a square, making a perfect circle.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5898
+msgid "Graduation assist"
+msgstr ""
+
+#: ../ui/settings.glade:5917
+msgid "<i>Shows evenly spaced tick marks along a line already crossed by several perpendicular lines, and snaps to the nearest one.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5931
+msgid "Graduation orientation"
+msgstr ""
+
+#: ../ui/settings.glade:5951
+msgid "<i>Allows switching between top, middle, and below anchoring by dragging the cursor along the line. When disabled, anchoring always uses the middle.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5965
+msgid "Table content centering assist"
+msgstr ""
+
+#: ../ui/settings.glade:5984
+msgid "<i>Centers text or an image between two parallel lines of equal length, such as a table column or row.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5998
+msgid "Snapping when drawing a spline"
+msgstr ""
+
+#: ../ui/settings.glade:6017
+msgid "<i>While drawing a spline, snaps its moving point to the edges and centers of nearby objects.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:5785
+msgid "Anchoring assistance"
+msgstr ""
+
+#: ../ui/settings.glade:6035
+msgid "Functionalities"
+msgstr ""
+
+#: ../ui/settings.glade:6083
+msgid "Object alignment tolerance"
+msgstr ""
+
+#: ../ui/settings.glade:6107 ../ui/settings.glade:6237
+#: ../ui/settings.glade:6302 ../ui/settings.glade:6367
+msgid "(default: 6.0)"
+msgstr ""
+
+#: ../ui/settings.glade:6126
+msgid "<i>The base tolerance, in screen pixels, within which an object's edges and center are considered aligned with another object's.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6148
+msgid "Text vertical center fraction"
+msgstr ""
+
+#: ../ui/settings.glade:6172
+msgid "(default: 0.6)"
+msgstr ""
+
+#: ../ui/settings.glade:6191
+msgid "<i>The vertical position (0 = top, 1 = bottom) within a text box used as its center for vertical alignment, since a text box's true geometric center often looks slightly off due to descender space.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6213
+msgid "Line crossing assist tolerance"
+msgstr ""
+
+#: ../ui/settings.glade:6256
+msgid "<i>The tolerance, in screen pixels, used by the coordinate system assist (patch 8.4) when snapping a drawn line's length to match another line it crosses at a right angle.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6278
+msgid "Spline tool alignment tolerance"
+msgstr ""
+
+#: ../ui/settings.glade:6321
+msgid "<i>The tolerance, in screen pixels, for the spline tool's own alignment snap (patch 8.9) - a separate setting from the general object alignment tolerance above.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6343
+msgid "Circle assist tolerance"
+msgstr ""
+
+#: ../ui/settings.glade:6386
+msgid "<i>The tolerance, in screen pixels, within which an ellipse's width and height are considered close enough to snap to a perfect circle (patch 8.5).</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6404
+msgid "Normal"
+msgstr ""
+
+#: ../ui/settings.glade:6438
+msgid "Perpendicular cross boost factor"
+msgstr ""
+
+#: ../ui/settings.glade:6462
+msgid "(default: 4.0)"
+msgstr ""
+
+#: ../ui/settings.glade:6481
+msgid "<i>Multiplier applied to the base alignment tolerance for the \"boosted\" (blue) tier's own matching tolerance and Top/Middle/Below zone radius, when a small line crosses a much bigger perpendicular one.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6503
+msgid "Line end anchor tolerance factor"
+msgstr ""
+
+#: ../ui/settings.glade:6527
+msgid "(default: 0.9)"
+msgstr ""
+
+#: ../ui/settings.glade:6546
+msgid "<i>Tolerance factor for snapping a small line to one of a big line's own two endpoints - deliberately smaller than the perpendicular cross boost factor, since this is a precise \"line up exactly with the end\" gesture.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6568
+msgid "Small mark max length"
+msgstr ""
+
+#: ../ui/settings.glade:6592
+msgid "(default: 15.0)"
+msgstr ""
+
+#: ../ui/settings.glade:6611
+msgid "<i>The maximum bounding-box side length, in document points, below which an object (like a tick or a cross mark) is treated as a \"small mark\" and forced to a single center-only anchor on both axes. For a plain line specifically, this same value also gates the \"boosted\" (blue) perpendicular-cross match and, in turn, line-end anchoring - non-line objects (including arrows) always use a fixed 15.0 for this rule instead.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6633
+msgid "Line crossing assist minimum length"
+msgstr ""
+
+#: ../ui/settings.glade:6657
+msgid "(default: 50.0)"
+msgstr ""
+
+#: ../ui/settings.glade:6676
+msgid "<i>The minimum length, in document points, a drawn line/arrow must already have - and a target line on the layer must have - for the coordinate system assist (patch 8.4) to consider them at all.</i>"
+msgstr ""
+
+#: ../ui/settings.glade:6694
+msgid "Advanced"
+msgstr ""
+
+#: ../ui/settings.glade:6710
+msgid "Settings"
 msgstr ""

@@ -282,6 +282,10 @@ public:
      */
     void setLineStyle(const std::string& style);
 
+    /// Patch #11: see the .cpp file for the full explanation - unlike setLineStyle() above, never
+    /// touches the pen tool's own line style, only the currently selected object (if any).
+    void forceLineStyleOnSelection(const std::string& style);
+
     /**
      * Change the eraser type. If the eraser is not selected, select it as well.
      */
@@ -312,6 +316,15 @@ public:
     ToolHandler* getToolHandler() const;
     ZoomControl* getZoomControl() const;
     Document* getDocument() const;
+
+    /**
+     * Collaboration author id stamped on strokes drawn locally, so remote
+     * participants and the saved .xopp know who made them. Empty by default;
+     * set from a plugin via app.setLocalAuthor().
+     */
+    const std::string& getCollabAuthor() const { return this->collabAuthor; }
+    void setCollabAuthor(std::string author) { this->collabAuthor = std::move(author); }
+
     UndoRedoHandler* getUndoRedoHandler() const;
     MainWindow* getWindow() const;
     GtkWindow* getGtkWindow() const;
@@ -338,6 +351,31 @@ public:
     bool copy();
     bool cut();
     bool paste();
+
+    /**
+     * Insert a small cross mark (same shape/size as GeometryToolController::markOrigin()), attached
+     * to the mouse pointer until the next left click. Uses the currently selected tool's color and
+     * thickness.
+     */
+    void insertCross();
+
+    /**
+     * Insert a short horizontal tick mark, attached to the mouse pointer until the next left click.
+     * Uses the currently selected tool's color and thickness.
+     */
+    void insertTickHorizontal();
+
+    /**
+     * Insert a short vertical tick mark, attached to the mouse pointer until the next left click.
+     * Uses the currently selected tool's color and thickness.
+     */
+    void insertTickVertical();
+
+    /**
+     * Insert a small arrowhead mark (a single upward-pointing chevron at spawn), attached to the mouse
+     * pointer until the next left click. Uses the currently selected tool's color and thickness.
+     */
+    void insertArrowHead();
 
     void help();
 
@@ -379,6 +417,7 @@ public:
 protected:
     void setRotationSnapping(bool enable);
     void setGridSnapping(bool enable);
+    void setObjectAlignmentSnapping(bool enable);
 
     void showFontDialog();
     void showColorChooserDialog();
@@ -402,6 +441,9 @@ protected:
     void saveImpl(bool saveAs, std::function<void(bool)> callback);
 
 private:
+    /** Collaboration author id stamped on locally-drawn strokes; empty = none. */
+    std::string collabAuthor;
+
     /**
      * @brief Creates the specified geometric tool if it's not on the current page yet. Deletes it if it already exists.
      * @return true if a geometric tool was created

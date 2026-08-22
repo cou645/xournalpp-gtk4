@@ -2,6 +2,7 @@
 
 #include <string>  // for operator==, string, basic_string
 
+#include <gdk/gdkkeysyms.h>  // for GDK_KEY_Escape
 #include <glib-object.h>  // for G_CALLBACK, g_signal_connect
 #include <glib.h>         // for g_list_free, GList
 
@@ -9,6 +10,7 @@
 #include "gui/PaperFormatUtils.h"       // for PaperFormatUtils
 #include "model/FormatDefinitions.h"    // for FormatUnits, XOJ_UNITS, XOJ_U...
 #include "util/GListView.h"             // for GListView, GListView<>::GList...
+#include "util/GtkUtil.h"               // for addKeyActivatesWidget
 #include "util/StringUtils.h"           // for StringUtils
 #include "util/i18n.h"                  // for _
 
@@ -65,6 +67,9 @@ FormatDialog::FormatDialog(GladeSearchpath* gladeSearchPath, Settings* settings,
     g_signal_connect_swapped(builder.get("btReset"), "clicked", G_CALLBACK(reset), this);
 
     g_signal_connect_swapped(builder.get("btCancel"), "clicked", G_CALLBACK(gtk_window_close), this->window.get());
+    // GTK4 Builder XML drops the <accelerator> tag (this dialog's .glade used it to bind Escape
+    // to btCancel's "activate").
+    xoj::util::gtk::addKeyActivatesWidget(this->window.get(), builder.get("btCancel"), GDK_KEY_Escape);
     g_signal_connect_swapped(builder.get("btOk"), "clicked", G_CALLBACK(+[](FormatDialog* self) {
                                  self->settings->setSizeUnitIndex(self->selectedScale);
                                  self->callbackFun(gtk_spin_button_get_value(self->widthSpin) * self->scale,
