@@ -215,7 +215,17 @@ void StrokeHandler::onButtonReleaseEvent(const PositionInputData& pos, double zo
     layer->addElement(std::move(stroke));
     doc->unlock();
 
-    // Fire onStrokeFinished in Lua plugins
+    // Blitt the stroke to the page's buffer and delete all views.
+    // Passing the empty Range() as no actual redrawing is necessary at this point
+    this->viewPool->dispatchAndClear(xoj::view::StrokeToolView::FINALIZATION_REQUEST, Range());
+
+    page->fireElementChanged(ptr);
+
+    // Fire onStrokeFinished in Lua plugins - deliberately done last, after this stroke's own
+    // finalization/render bookkeeping above (which still dereferences `ptr`). A plugin's
+    // onStrokeFinished handler can synchronously undo/delete this very stroke (e.g. KameleonGames
+    // consuming its own tap-mark via app.layerAction("ACTION_UNDO")) - firing this any earlier left
+    // `ptr` dangling by the time dispatchAndClear()/fireElementChanged() ran, causing a crash.
     if (auto* pc = control->getPluginController()) {
         auto c = ptr->getColor();
         auto w = ptr->getWidth();
@@ -238,12 +248,6 @@ void StrokeHandler::onButtonReleaseEvent(const PositionInputData& pos, double zo
         js << "]}";
         pc->fireStrokeFinished(js.str());
     }
-
-    // Blitt the stroke to the page's buffer and delete all views.
-    // Passing the empty Range() as no actual redrawing is necessary at this point
-    this->viewPool->dispatchAndClear(xoj::view::StrokeToolView::FINALIZATION_REQUEST, Range());
-
-    page->fireElementChanged(ptr);
 }
 
 void StrokeHandler::strokeRecognizerDetected(std::unique_ptr<Stroke> recognized, Layer* layer) {

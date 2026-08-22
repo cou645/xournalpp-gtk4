@@ -510,7 +510,12 @@ auto XournalppCursor::createHighlighterOrPenCursor(double alpha) -> GdkCursor* {
     auto cursorType = control->getSettings()->getStylusCursorType();
     auto cursor = (cursorType == STYLUS_CURSOR_NONE) ? CRSR_BLANK_CURSOR : CRSR_PENORHIGHLIGHTER;
     bool bright = control->getSettings()->isHighlightPosition();
-    double cursorSize = std::min(90., control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom());
+    // Cap tightened from 90 (then 40, still too big per user feedback) to 16 - once the pen
+    // thickness presets got widened to an actually usable range (see ToolHandler.cpp), a
+    // true-to-scale cursor for the thicker presets hit this cap on almost every zoom level,
+    // covering a large chunk of the screen; the actual drawn stroke width is unaffected, this only
+    // bounds the on-screen preview dot's size.
+    double cursorSize = std::min(16., control->getToolHandler()->getThickness() * control->getZoomControl()->getZoom());
     int height = ceil_cast<int>(cursorSize);
     int width = height;
 
