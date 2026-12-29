@@ -29,4 +29,40 @@ check("2r + area - area", "= 6", v)
 for _, s in ipairs({"= 84", "≈ 3.33", "84", "= -1.5", "= 1×10^-20"}) do assert(calc.isAnswer(s), s) end
 for _, s in ipairs({"= x", "12*3", "-", ""}) do assert(not calc.isAnswer(s), s) end
 assert(not pcall(calc.evaluate, ("("):rep(1e6), {}))
-print("calculator: all tests pass")
+
+local graph = require("graph")
+local function curve(d)  -- the coloured strokes
+  local parts = {}
+  for _, s in ipairs(d.strokes) do if s.color ~= 0x555555 then parts[#parts + 1] = s end end
+  return parts
+end
+local function fails(message, ...)
+  local ok, problem = pcall(graph.build, {...}, 30)
+  assert(not ok and problem:find(message, 1, true), ("expected %s, got %s"):format(message, problem))
+end
+assert(#curve(graph.build({"y = sin(x)/x"})) == 1)                 -- no gap at 0
+assert(#curve(graph.build({"y = 1/x"})) == 2)                      -- not joined across the pole
+assert(#curve(graph.build({"y = atan(1/x)"})) == 2)                -- nor across a jump
+assert(#curve(graph.build({"y = tan(x) from -pi to pi"})) == 3)
+assert(#curve(graph.build({"(z = sin(x)*cos(y))"}, 30)) > 0)
+assert(#curve(graph.build({"a = 2", "y = a*x", "y = x^2"})) == 2)
+local root = curve(graph.build({"y = sqrt(x)"}))[1]
+assert(math.abs(root.x[1] - 154) < 0.01 and math.abs(root.y[1] - 204) < 0.1)  -- starts exactly at 0, 0
+for _, formula in ipairs({"y = 5", "y = x^3", "y = exp(x)", "y = ln(x)", "z = sin(x)*cos(y)", "z = 1/(x*y)", "z = 1", "z = sqrt(9-x^2-y^2)"}) do
+  for turn = 10, 350, 85 do
+    local d = graph.build({formula}, turn)
+    assert(#curve(d) > 0, formula)
+    for _, s in ipairs(d.strokes) do
+      assert(#s.x == #s.y)
+      for i = 1, #s.x do assert(s.x[i] >= 0 and s.x[i] <= d.width and s.y[i] >= 0 and s.y[i] <= d.height, formula) end
+    end
+  end
+end
+fails("unknown: foo", "y = foo*x")
+fails("unknown: y", "y = x*y")
+fails("no real answer", "y = sqrt(-1-x^2)")
+fails("small to large", "y = x from 5 to 1")
+fails("not both", "y = x", "z = x")
+fails("type a formula", "12*3")
+fails("the sum is not finished", "y =")
+print("calculator and graphs: all tests pass")

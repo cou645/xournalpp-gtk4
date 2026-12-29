@@ -36,6 +36,7 @@
 #include "control/settings/Settings.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/ImageHandler.h"
+#include "control/tools/TextEditor.h"
 #include "control/zoom/ZoomControl.h"
 #include "enums/Action.enum.h"
 #include "gui/Layout.h"
@@ -3421,6 +3422,21 @@ static int applib_clearSelection(lua_State* L) {
 }
 
 /**
+ * Finishes the text box that is being typed in, if any. Its text then is the last element of the current layer.
+ *
+ * @return boolean true if there was a text box with text in it
+ *
+ * Example: if app.endText() then local texts = app.getTexts("layer") end
+ */
+static int applib_endText(lua_State* L) {
+    XournalView* xournal = Plugin::getPluginFromLua(L)->getControl()->getWindow()->getXournal();
+    TextEditor* editor = xournal->getTextEditor();
+    lua_pushboolean(L, editor && !editor->bufferEmpty());
+    xournal->endTextAllPages();
+    return 1;
+}
+
+/**
  * Adds those elements from the current layer to the current selection,
  * whose addresses are in refs. If there is no selection create one.
  *
@@ -3907,6 +3923,7 @@ static const luaL_Reg applib[] = {
         {"addTexts", applib_addTexts},
         {"addToSelection", applib_addToSelection},
         {"clearSelection", applib_clearSelection},
+        {"endText", applib_endText},
         {"fileDialogOpen", applib_fileDialogOpen},
         {"refreshPage", applib_refreshPage},
         {"getStrokes", applib_getStrokes},

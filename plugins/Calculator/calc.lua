@@ -56,9 +56,9 @@ local function tokenize(s)
   end
 end
 
--- Returns the value of an expression, or raises a message
-function calc.evaluate(s, variables)
-  local tokens, pos = tokenize(s), 1
+-- Returns a function that gives the value of an expression for a table of variables, or raises a message
+function calc.compile(s)
+  local tokens, pos, variables = tokenize(s), 1, nil
   local sum, unary
 
   local function accept(token)
@@ -127,10 +127,15 @@ function calc.evaluate(s, variables)
     end
   end
 
-  local v = sum()
-  if tokens[pos] then error("unexpected " .. tostring(tokens[pos]):gsub("%.0$", ""), 0) end
-  return v
+  return function(vars)
+    pos, variables = 1, vars
+    local v = sum()
+    if tokens[pos] then error("unexpected " .. tostring(tokens[pos]):gsub("%.0$", ""), 0) end
+    return v
+  end
 end
+
+function calc.evaluate(s, variables) return calc.compile(s)(variables) end
 
 -- Returns the number as text, and whether it had to be rounded
 function calc.format(v)
