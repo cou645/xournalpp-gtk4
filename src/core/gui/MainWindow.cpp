@@ -197,6 +197,13 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
     toolbar->populate(gladeSearchPath);
     menubar->populate(gladeSearchPath, this);
+#if GTK_MAJOR_VERSION == 4
+    menubar->addShortcutsTo(this->window);
+    for (auto& tab: this->tabViews) {
+        // Before the shortcuts of the scrolled window itself
+        menubar->addShortcutsTo(tab.window);
+    }
+#endif
 
     // need to create tool buttons registered in plugins, so they can be added to toolbars
     control->registerPluginToolButtons(this->toolbar.get());
@@ -382,6 +389,12 @@ void MainWindow::initXournalWidget() {
     addView(0);
 
     g_signal_connect(this->notebook, "switch-page", G_CALLBACK(tabClicked), this);
+    // Ctrl+Page Up/Down change the page of the document, not the tab
+    g_signal_connect(this->notebook, "change-current-page", G_CALLBACK(+[](GtkNotebook* nb, gint, gpointer) -> gboolean {
+                         g_signal_stop_emission_by_name(nb, "change-current-page");
+                         return true;
+                     }),
+                     this);
 #if GTK_MAJOR_VERSION == 4
     g_signal_connect_swapped(this->window, "notify::fullscreened", G_CALLBACK(+[](MainWindow* self) {
                                  self->updateTabTitles();
@@ -433,6 +446,10 @@ void MainWindow::addView(size_t index) {
 
     setGtkTouchscreenScrollingForDeviceMapping();
     updateScrollbarPosition();
+
+#if GTK_MAJOR_VERSION == 4
+    menubar->addShortcutsTo(window);  // Does nothing for the first tab, see populate()
+#endif
 
     this->changingTabs = true;
     gtk_notebook_insert_page(GTK_NOTEBOOK(this->notebook), window, box, static_cast<int>(index));

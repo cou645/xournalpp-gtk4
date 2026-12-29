@@ -43,6 +43,14 @@ public:
 
     void setDisabled(bool disabled);
 
+#if GTK_MAJOR_VERSION == 4
+    /**
+     * GTK4 only shows the shortcuts listed in the .xml file. This makes them work, but only for the keys that the
+     * focused widget (e.g. the search bar, or a text being edited) has not used itself.
+     */
+    void addShortcutsTo(GtkWidget* widget) const;
+#endif
+
     void setUndoDescription(const std::string& description);
     void setRedoDescription(const std::string& description);
 
