@@ -15,7 +15,8 @@
 #include <atomic>   // for atomic_bool
 #include <cstddef>  // for size_t
 #include <memory>   // for unique_ptr
-#include <string>   // for string
+#include <string>
+#include <vector>  // for vector   // for string
 
 #include <gdk/gdk.h>      // for GdkDragContext, GdkEvent
 #include <glib-object.h>  // for GClosure
@@ -23,6 +24,7 @@
 #include <gtk/gtk.h>      // for GtkWidget, GtkCheckMenu...
 
 #include "util/Point.h"
+#include "model/PageRef.h"  // for PageRef
 #include "util/raii/GObjectSPtr.h"
 
 #include "GladeGui.h"            // for GladeGui
@@ -41,6 +43,8 @@ class FloatingToolbox;
 class GladeSearchpath;
 
 class Menubar;
+class Mirrors;
+class XojPageView;
 
 typedef std::array<xoj::util::WidgetSPtr, TOOLBAR_DEFINITIONS_LEN> ToolbarWidgetArray;
 
@@ -81,7 +85,17 @@ public:
 
     bool isDarkTheme() const;
 
+    /// The view of the tab which is shown
     XournalView* getXournal() const;
+
+    /// @{ The views of the tabs, see DocumentTabs: they have the same indices. The scheduler waits meanwhile.
+    void addView(size_t index);    ///< Shows the new view
+    void showView(size_t index);   ///< XournalView::resume() must be called once the document is in place
+    void removeView(size_t index);  ///< Not the one which is shown
+    /// @}
+    /// @return the view of the page in whatever tab it is, or nullptr
+    XojPageView* findPageView(const PageRef& page) const;
+    void updateTabTitles();
 
     void setMenubarVisible(bool visible);
     void setSidebarVisible(bool visible);
@@ -93,6 +107,7 @@ public:
     FloatingToolbox* getFloatingToolbox() const;
 
     void updateScrollbarSidebarPosition();
+    void updateScrollbarPosition();
 
     void setUndoDescription(const std::string& description);
     void setRedoDescription(const std::string& description);
@@ -128,6 +143,8 @@ public:
 
 private:
     void initXournalWidget();
+    void switchView(XournalView* view, double zoom, bool zoomFit);
+    static void tabClicked(GtkNotebook* notebook, GtkWidget* page, guint index, MainWindow* win);
 
     void createToolbar();
 
@@ -170,9 +187,19 @@ private:
 private:
     Control* control;
 
-    std::unique_ptr<XournalView> xournal;
-    GtkWidget* winXournal = nullptr;
-    std::unique_ptr<ScrollHandling> scrollHandling;
+    /// Declared before the views, so it outlives them
+    std::unique_ptr<Mirrors> mirrors;
+
+    struct TabView {
+        GtkWidget* window;  ///< Page of the notebook
+        GtkWidget* label;
+        std::unique_ptr<ScrollHandling> scrollHandling;
+        std::unique_ptr<XournalView> xournal;
+    };
+    std::vector<TabView> tabViews;
+    XournalView* xournal = nullptr;  ///< The one which is shown
+    GtkWidget* notebook = nullptr;
+    bool changingTabs = false;
 
     std::atomic_bool gtkTouchscreenScrollingEnabled{true};
 

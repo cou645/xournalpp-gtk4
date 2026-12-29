@@ -8,6 +8,7 @@
 #include <gtk/gtkcssprovider.h>     // for gtk_css_provider_...
 
 #include "control/AudioController.h"                    // for AudioController
+#include "control/DocumentTabs.h"
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for getSourceMapping
 #include "control/ScrollHandler.h"                      // for ScrollHandler
@@ -44,6 +45,8 @@
 
 #include "GladeSearchpath.h"     // for GladeSearchpath
 #include "ToolbarDefinitions.h"  // for TOOLBAR_DEFINITIO...
+#include "Mirrors.h"             // for Mirrors
+#include "PageView.h"            // for XojPageView
 #include "XournalView.h"         // for XournalView
 #include "config-dev.h"          // for TOOLBAR_CONFIG
 #include "filesystem.h"          // for path, exists
@@ -205,7 +208,11 @@ void MainWindow::populate(GladeSearchpath* gladeSearchPath) {
 
 GMenuModel* MainWindow::getMenuModel() const { return menubar->getModel(); }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    // GTK switches between the tabs while it destroys them
+    g_signal_handlers_disconnect_by_data(this->notebook, this);
+    g_signal_handlers_disconnect_by_data(this->window, this);
+}
 
 struct ThemeProperties {
     bool dark;
@@ -354,19 +361,170 @@ void MainWindow::updateColorscheme() {
 }
 
 void MainWindow::initXournalWidget() {
-    winXournal = gtk_scrolled_window_new();
+    this->mirrors = std::make_unique<Mirrors>();
+
+    this->notebook = gtk_notebook_new();
+    gtk_widget_set_name(this->notebook, "documentTabs");
+    gtk_notebook_set_scrollable(GTK_NOTEBOOK(this->notebook), true);
+    gtk_notebook_set_show_border(GTK_NOTEBOOK(this->notebook), false);
+    gtk_widget_set_vexpand(this->notebook, true);
+#if GTK_MAJOR_VERSION == 4
+    gtk_widget_set_focusable(this->notebook, false);  // The keyboard belongs to the document
+#endif
+    GtkWidget* newTab = gtk_button_new_from_icon_name("list-add-symbolic");
+    gtk_widget_set_tooltip_text(newTab, _("New tab"));
+    gtk_widget_set_focus_on_click(newTab, false);
+    gtk_widget_add_css_class(newTab, "flat");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(newTab), "win.new-file");
+    gtk_notebook_set_action_widget(GTK_NOTEBOOK(this->notebook), newTab, GTK_PACK_END);
+    gtk_box_append(GTK_BOX(get("boxContents")), this->notebook);
+
+    addView(0);
+
+    g_signal_connect(this->notebook, "switch-page", G_CALLBACK(tabClicked), this);
+#if GTK_MAJOR_VERSION == 4
+    g_signal_connect_swapped(this->window, "notify::fullscreened", G_CALLBACK(+[](MainWindow* self) {
+                                 self->updateTabTitles();
+                             }),
+                             this);
+#endif
+}
+
+void MainWindow::tabClicked(GtkNotebook* notebook, GtkWidget*, guint index, MainWindow* win) {
+    if (!win->changingTabs) {
+        // DocumentTabs exchanges the document first, and may have to wait for a job
+        g_signal_stop_emission_by_name(notebook, "switch-page");
+        win->control->getTabs()->show(index);
+    }
+}
+
+void MainWindow::addView(size_t index) {
+    TabView tab{};
+    tab.window = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(tab.window, true);
+    tab.scrollHandling = std::make_unique<ScrollHandling>(GTK_SCROLLED_WINDOW(tab.window));
+    tab.xournal =
+            std::make_unique<XournalView>(tab.window, control, tab.scrollHandling.get(), this->mirrors.get());
+
+    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    tab.label = gtk_label_new(nullptr);
+    gtk_label_set_ellipsize(GTK_LABEL(tab.label), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_label_set_max_width_chars(GTK_LABEL(tab.label), 24);
+    gtk_box_append(GTK_BOX(box), tab.label);
+    GtkWidget* close = gtk_button_new_from_icon_name("window-close-symbolic");
+    gtk_widget_set_tooltip_text(close, _("Close tab"));
+    gtk_widget_set_focus_on_click(close, false);
+    gtk_widget_add_css_class(close, "flat");
+    g_object_set_data(G_OBJECT(close), "view", tab.window);
+    g_signal_connect(close, "clicked", G_CALLBACK(+[](GtkButton* button, gpointer d) {
+                         auto* self = static_cast<MainWindow*>(d);
+                         auto* view = GTK_WIDGET(g_object_get_data(G_OBJECT(button), "view"));
+                         const int n = gtk_notebook_page_num(GTK_NOTEBOOK(self->notebook), view);
+                         if (n >= 0) {
+                             self->control->getTabs()->close(static_cast<size_t>(n));
+                         }
+                     }),
+                     this);
+    gtk_box_append(GTK_BOX(box), close);
+
+    auto* view = tab.xournal.get();
+    auto* window = tab.window;
+    this->tabViews.insert(this->tabViews.begin() + static_cast<std::ptrdiff_t>(index), std::move(tab));
 
     setGtkTouchscreenScrollingForDeviceMapping();
+    updateScrollbarPosition();
 
-    gtk_box_append(GTK_BOX(get("boxContents")), winXournal);
-
-    scrollHandling = std::make_unique<ScrollHandling>(GTK_SCROLLED_WINDOW(winXournal));
-
-    this->xournal = std::make_unique<XournalView>(winXournal, control, scrollHandling.get());
-
-    control->getZoomControl()->initZoomHandler(this->window, winXournal, xournal.get(), control);
+    this->changingTabs = true;
+    gtk_notebook_insert_page(GTK_NOTEBOOK(this->notebook), window, box, static_cast<int>(index));
 #if GTK_MAJOR_VERSION == 3
-    gtk_widget_show_all(winXournal);
+    gtk_widget_show_all(this->notebook);
+#endif
+    auto* zoom = control->getZoomControl();
+    if (this->xournal) {
+        zoom->connectView(window, view);
+        switchView(view, zoom->getZoom(), zoom->isZoomFitMode());
+    } else {
+        this->xournal = view;
+        zoom->initZoomHandler(this->window, window, view, control);
+        this->mirrors->setView(view);
+    }
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(this->notebook), static_cast<int>(index));
+    this->changingTabs = false;
+    view->requestFocus();
+}
+
+void MainWindow::showView(size_t index) {
+    auto* view = this->tabViews[index].xournal.get();
+    const auto position = view->getParked();
+    switchView(view, position.zoom, position.zoomFit);
+
+    this->changingTabs = true;
+    gtk_notebook_set_current_page(GTK_NOTEBOOK(this->notebook), static_cast<int>(index));
+    this->changingTabs = false;
+    view->requestFocus();
+}
+
+void MainWindow::switchView(XournalView* view, double newZoom, bool zoomFit) {
+    auto* zoom = control->getZoomControl();
+    auto* scheduler = control->getScheduler();
+    // Pages which are being rendered use the zoom
+    scheduler->lock();
+    this->xournal->park(zoom->getZoom(), zoom->isZoomFitMode());
+    this->xournal = view;
+    zoom->showView(view, newZoom, zoomFit);
+    scheduler->unlock();
+
+    this->mirrors->setView(view);
+    this->pdfFloatingToolBox->userCancelSelection();
+    this->floatingToolbox->hide();
+}
+
+void MainWindow::removeView(size_t index) {
+    const auto it = this->tabViews.begin() + static_cast<std::ptrdiff_t>(index);
+    xoj_assert(it->xournal.get() != this->xournal);
+    TabView tab = std::move(*it);
+    this->tabViews.erase(it);
+
+    tab.xournal.reset();
+    this->changingTabs = true;
+    gtk_notebook_remove_page(GTK_NOTEBOOK(this->notebook), static_cast<int>(index));
+    this->changingTabs = false;
+    this->mirrors->changed();
+    this->mirrors->queueDraw();
+}
+
+XojPageView* MainWindow::findPageView(const PageRef& page) const {
+    for (const auto& tab: this->tabViews) {
+        for (const auto& pv: tab.xournal->getViewPages()) {
+            if (pv->getPage() == page) {
+                return pv.get();
+            }
+        }
+    }
+    return nullptr;
+}
+
+void MainWindow::updateTabTitles() {
+    const auto infos = control->getTabs()->list();
+    if (infos.size() != this->tabViews.size()) {
+        return;  // Called again once the tab is added or removed
+    }
+    for (size_t i = 0; i < infos.size(); i++) {
+        const auto title = (infos[i].changed ? "*" : "") + infos[i].title;
+        auto* label = GTK_LABEL(this->tabViews[i].label);
+        if (title != gtk_label_get_text(label)) {
+            gtk_label_set_text(label, title.c_str());
+            // An ellipsized label asks for no width at all
+            gtk_label_set_width_chars(label, static_cast<int>(std::min(g_utf8_strlen(title.c_str(), -1), 24L)));
+        }
+        gtk_widget_set_tooltip_text(GTK_WIDGET(label), infos[i].filepath.empty() ?
+                                                               infos[i].title.c_str() :
+                                                               char_cast(infos[i].filepath.u8string().c_str()));
+    }
+#if GTK_MAJOR_VERSION == 4
+    // A single document has the whole screen for itself
+    gtk_notebook_set_show_tabs(GTK_NOTEBOOK(this->notebook),
+                               infos.size() > 1 || !gtk_window_is_fullscreen(GTK_WINDOW(this->window)));
 #endif
 }
 
@@ -382,7 +540,9 @@ void MainWindow::setGtkTouchscreenScrollingEnabled(bool enabled) {
     if (!control->getSettings()->getGtkTouchInertialScrollingEnabled()) {
         enabled = false;
     }
-    gtk_scrolled_window_set_kinetic_scrolling(GTK_SCROLLED_WINDOW(winXournal), enabled);
+    for (auto& tab: this->tabViews) {
+        gtk_scrolled_window_set_kinetic_scrolling(GTK_SCROLLED_WINDOW(tab.window), enabled);
+    }
 }
 
 auto MainWindow::getLayout() const -> Layout* { return this->xournal->getLayout(); }
@@ -527,10 +687,9 @@ gboolean MainWindow::dragDataRecived(GtkDropTarget*, const GValue* value, double
 
 auto MainWindow::getControl() const -> Control* { return control; }
 
-void MainWindow::updateScrollbarSidebarPosition() {
-    // Part 1: update scrollbar position
-    if (winXournal != nullptr) {
-        GtkScrolledWindow* scrolledWindow = GTK_SCROLLED_WINDOW(winXournal);
+void MainWindow::updateScrollbarPosition() {
+    for (auto& tab: this->tabViews) {
+        GtkScrolledWindow* scrolledWindow = GTK_SCROLLED_WINDOW(tab.window);
 
         ScrollbarHideType type = this->getControl()->getSettings()->getScrollbarHideType();
 
@@ -547,6 +706,11 @@ void MainWindow::updateScrollbarSidebarPosition() {
         gtk_scrolled_window_set_overlay_scrolling(scrolledWindow,
                                                   !control->getSettings()->isScrollbarFadeoutDisabled());
     }
+}
+
+void MainWindow::updateScrollbarSidebarPosition() {
+    // Part 1: update scrollbar position
+    updateScrollbarPosition();
 
     // Part 2: update sidebar position
     GtkPaned* paned = GTK_PANED(this->panedContainerWidget.get());
@@ -778,7 +942,7 @@ auto MainWindow::setFullscreen(bool enabled) const -> void {
 
 auto MainWindow::isDarkTheme() const -> bool { return this->darkMode; }
 
-auto MainWindow::getXournal() const -> XournalView* { return xournal.get(); }
+auto MainWindow::getXournal() const -> XournalView* { return xournal; }
 
 auto MainWindow::windowMaximizedCallback(GObject* window, GParamSpec*, MainWindow* win) -> void {
     win->setMaximized(gtk_window_is_maximized(GTK_WINDOW(window)));

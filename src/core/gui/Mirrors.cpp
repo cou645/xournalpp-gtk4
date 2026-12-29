@@ -25,7 +25,16 @@
 constexpr double MIN_AREA_SIZE = 10;  ///< In page coordinates. Anything smaller is considered a tap
 constexpr int MAX_MIRRORS = 4;        ///< Every mirror slows drawing down a bit
 
-Mirrors::Mirrors(XournalView* view): view(view) {}
+Mirrors::Mirrors() = default;
+
+void Mirrors::setView(XournalView* newView) {
+    this->view = newView;
+    for (auto& m: this->mirrors) {
+        m->setView(newView);
+    }
+    changed();
+    queueDraw();
+}
 
 Mirrors::~Mirrors() {
     if (this->listUpdate) {
@@ -289,7 +298,7 @@ void Mirrors::drawOutlines(cairo_t* cr, const PageRef& page) const {
 /* The list */
 
 void Mirrors::changed() {
-    if (GtkWidget* canvas = this->view->getWidget(); canvas) {  // null if the main window is being closed
+    if (GtkWidget* canvas = this->view ? this->view->getWidget() : nullptr; canvas) {  // null if the main window is being closed
         gtk_widget_queue_draw(canvas);
     }
     if (this->list && !this->listUpdate) {

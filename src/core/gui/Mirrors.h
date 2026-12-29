@@ -32,10 +32,13 @@ class XournalView;
  */
 class Mirrors {
 public:
-    explicit Mirrors(XournalView* view);
+    Mirrors();
     ~Mirrors();
     Mirrors(const Mirrors&) = delete;
     Mirrors& operator=(const Mirrors&) = delete;
+
+    /// The view of the tab which is shown
+    void setView(XournalView* view);
 
     enum Command {
         PICK,        ///< The next drag selects the area of the front mirror (opened if need be). A simple tap cancels.
@@ -90,7 +93,7 @@ private:
     void fillList();
 
 private:
-    XournalView* view;
+    XournalView* view = nullptr;
     std::vector<std::unique_ptr<MirrorWindow>> mirrors;  ///< From back to front
 
     GtkWidget* list = nullptr;

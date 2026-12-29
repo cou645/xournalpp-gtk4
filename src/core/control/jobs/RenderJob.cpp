@@ -17,7 +17,8 @@
 #include "model/XojPage.h"              // for Page
 #include "util/Assert.h"                // for xoj_assert
 #include "util/Rectangle.h"             // for Rectangle
-#include "util/Util.h"                  // for execInUiThread
+#include "util/Util.h"
+#include "util/raii/GObjectSPtr.h"                  // for execInUiThread
 #include "util/raii/CairoWrappers.h"    // for CairoSurfaceSPtr, CairoSPtr
 #include "util/safe_casts.h"            // for strict_cast, as_signed, as_si...
 #include "view/DocumentView.h"          // for DocumentView
@@ -81,7 +82,9 @@ void RenderJob::run() {
         }
         if (sizeChanged) {
             // We do not have any control on what portion of the widget needs to be redrawn. Redraw it all.
-            Util::execInUiThread([w = view->xournal->getWidget()]() { gtk_widget_queue_draw(w); });
+            Util::execInUiThread([w = xoj::util::WidgetSPtr(view->xournal->getWidget(), xoj::util::ref)]() {
+                gtk_widget_queue_draw(w.get());
+            });
         } else {
             repaintPage();
         }
@@ -94,7 +97,10 @@ void RenderJob::run() {
 }
 
 static void repaintWidgetArea(GtkWidget* widget, int x1, int y1, int x2, int y2) {
-    Util::execInUiThread([=]() { gtk_xournal_repaint_area(widget, x1, y1, x2, y2); });
+    // The tab may be closed in the meantime
+    Util::execInUiThread([w = xoj::util::WidgetSPtr(widget, xoj::util::ref), x1, y1, x2, y2]() {
+        gtk_xournal_repaint_area(w.get(), x1, y1, x2, y2);
+    });
 }
 
 void RenderJob::repaintPage() const { repaintPageArea(0, 0, view->getWidth(), view->getHeight()); }

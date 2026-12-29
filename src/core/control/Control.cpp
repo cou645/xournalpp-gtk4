@@ -1490,15 +1490,7 @@ static std::unique_ptr<Document> createNewDocument(Control* ctrl, fs::path filep
     return newDoc;
 }
 
-void Control::newFile(fs::path filepath) {
-    this->close(
-            [ctrl = this, filepath = std::move(filepath)](bool closed) {
-                if (closed) {
-                    ctrl->replaceDocument(createNewDocument(ctrl, std::move(filepath), std::nullopt), -1);
-                }
-            },
-            true);
-}
+void Control::newFile() { this->tabs->whenIdle([this]() { this->tabs->add(); }); }
 
 /**
  * Check if this is an autosave file, return false in this case and display a user instruction
@@ -1517,20 +1509,9 @@ static auto shouldFileOpen(fs::path const& filepath, GtkWindow* win) -> bool {
 }
 
 void Control::askToOpenFile() {
-    /**
-     * Question: in case the current file has not been saved yet, do we want:
-     *      1. First ask to save it, save it or discard it and then show the FileChooserDialog to open a new file
-     *      2. First show the FileChooserDialog, and if a valid file has been selected and successfully opened, ask to
-     *         save or discard the current file
-     * For now, this implements option 1.
-     */
-    this->close([ctrl = this](bool closed) {
-        if (closed) {
-            xoj::OpenDlg::showOpenFileDialog(ctrl->getGtkWindow(), ctrl->settings, [ctrl](fs::path path) {
-                g_message("%s", (_F("file: {1}") % path.string()).c_str());
-                ctrl->openFileWithoutSavingTheCurrentDocument(std::move(path), false, -1, [](bool) {});
-            });
-        }
+    xoj::OpenDlg::showOpenFileDialog(getGtkWindow(), settings, [ctrl = this](fs::path path) {
+        g_message("%s", (_F("file: {1}") % path.string()).c_str());
+        ctrl->openFileInTab(std::move(path), [](bool) {}, -1, false);
     });
 }
 
@@ -1797,14 +1778,19 @@ void Control::openFile(fs::path filepath, std::function<void(bool)> callback, in
         return;
     }
 
-    this->close(
-            [ctrl = this, filepath = std::move(filepath), cb = std::move(callback), scrollToPage](bool closed) mutable {
-                if (closed) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(std::move(filepath), false, scrollToPage,
-                                                                  std::move(cb));
+    openFileInTab(std::move(filepath), std::move(callback), scrollToPage, forceOpen);
+}
+
+void Control::openFileInTab(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool reload) {
+    this->tabs->open(
+            filepath, reload,
+            [=, this](auto done) { openFileWithoutSavingTheCurrentDocument(filepath, false, scrollToPage, done); },
+            [=, this](bool success) {
+                if (success && scrollToPage >= 0) {
+                    scrollHandler->scrollToPage(as_unsigned(scrollToPage));  // In case it was open already
                 }
-            },
-            false, true, forceOpen);
+                callback(success);
+            });
 }
 
 void Control::fileLoaded(int scrollToPage) {
@@ -1838,7 +1824,7 @@ void Control::fileLoaded(int scrollToPage) {
 void Control::documentShown() {
     updateWindowTitle();
     win->getXournal()->forceUpdatePagenumbers();
-    getCursor()->updateCursor();
+    getCursor()->viewChanged();
     updatePageActions();
 }
 
@@ -1927,6 +1913,7 @@ void Control::missingPdfDialogResponseHandler(fs::path proposedPdfFilepath, int 
 
 class MetadataCallbackData {
 public:
+    size_t tab;
     Control* ctrl{};
     MetadataEntry md;
 };
@@ -1935,7 +1922,9 @@ public:
  * Load the data after processing the document...
  */
 auto Control::loadMetadataCallback(MetadataCallbackData* data) -> bool {
-    data->ctrl->showPosition(as_unsigned(data->md.page), data->md.zoom);
+    if (data->tab == data->ctrl->tabs->getActiveId()) {
+        data->ctrl->showPosition(as_unsigned(data->md.page), data->md.zoom);
+    }
     // Do not call again!
     return false;
 }
@@ -1957,20 +1946,17 @@ void Control::loadMetadata(MetadataEntry md) {
     auto* data = new MetadataCallbackData();
     data->md = std::move(md);
     data->ctrl = this;
+    data->tab = this->tabs->getActiveId();
 
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, xoj::util::wrap_v<loadMetadataCallback>, data,
                     &xoj::util::destroy_cb<MetadataCallbackData>);
 }
 
 void Control::askToAnnotatePdf() {
-    this->close([ctrl = this](bool closed) {
-        if (closed) {
-            xoj::OpenDlg::showAnnotatePdfDialog(ctrl->getGtkWindow(), ctrl->settings,
-                                                [ctrl](fs::path path, bool attachPdf) {
-                                                    if (!path.empty()) {
-                                                        ctrl->openPdfFile(std::move(path), attachPdf, -1);
-                                                    }
-                                                });
+    xoj::OpenDlg::showAnnotatePdfDialog(getGtkWindow(), settings, [ctrl = this](fs::path path, bool attachPdf) {
+        if (!path.empty()) {
+            ctrl->tabs->open(
+                    path, false, [=](auto done) { done(ctrl->openPdfFile(path, attachPdf, -1)); }, [](bool) {});
         }
     });
 }
@@ -2092,6 +2078,7 @@ void Control::updateWindowTitle() {
     title += " - Xournal++";
 
     gtk_window_set_title(getGtkWindow(), title.c_str());
+    win->updateTabTitles();
 }
 
 void Control::exportAsPdf() {

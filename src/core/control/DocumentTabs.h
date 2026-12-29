@@ -27,7 +27,7 @@ class SaveHandler;
 
 /**
  * Only the active document is in Control's Document and UndoRedoHandler. The others are parked here: their pages, undo
- * history and position, without any view. Everything that works on "the document" therefore needs no knowledge of tabs.
+ * and navigation history. Each has its own view, see MainWindow::showView(). Everything that works on "the document" therefore needs no knowledge of tabs.
  *
  * All methods must be called from the UI thread, except for prepareAutosave() and autosaveDone().
  */
@@ -59,6 +59,23 @@ public:
      * @param callback Called with true if the tab was closed. Not called if the user cancels choosing a file name
      */
     void closeActive(std::function<void(bool)> callback = [](bool) {});
+    /// Closes any tab and shows the same one as before, if possible. Waits for jobs using the active document
+    void close(size_t index);
+    /// Shows a tab. Waits for jobs using the active document
+    void show(size_t index);
+    /// Shows the next tab, or the previous one with -1
+    void showNeighbour(int direction);
+    /**
+     * Calls load to put a document in place: in a new tab, unless the active one is still unused.
+     * If the file is open already, only shows its tab.
+     * @param reload if the file is open already, call load to replace it there
+     * @param load must call its argument once, telling if it succeeded
+     */
+    void open(fs::path filepath, bool reload, std::function<void(std::function<void(bool)>)> load,
+              std::function<void(bool)> callback);
+    /// Identifies the active tab as long as it is open
+    size_t getActiveId() const;
+
     /**
      * Asks to save the changes of each tab in turn, showing it. Closes nothing, so cancelling loses nothing.
      * @param callback See closeActive()
@@ -79,20 +96,19 @@ public:
     /// To be called after writing the file, successfully or not. Can be called from any thread.
     void autosaveDone(const Autosave& autosave, SaveHandler& handler, bool success);
 
+    /// Calls f once no job uses the active document any more
+    void whenIdle(std::function<void()> f);
+
 private:
-    struct View {
-        size_t page;
-        double zoom;
-        bool zoomFit;
-    };
     struct Parked;
     struct Tab;
 
     void park();
     void unpark(size_t index);
-    void restoreView(const View& view);
-    /// Calls f once no job uses the active document any more
-    void whenIdle(std::function<void()> f);
+    std::optional<size_t> indexOf(size_t id) const;
+    std::optional<size_t> find(const fs::path& filepath) const;
+    /// Is the active document still as empty as it was created?
+    bool isUnused() const;
     void askToSave(std::vector<size_t> ids, std::function<void(bool)> callback, bool allowCancel);
 
     Control* control;
@@ -104,8 +120,4 @@ private:
     size_t nextId = 1;
     /// The active document is being exchanged: Control's Document may be empty or belong to another tab
     bool exchanging = false;
-
-    /// Position that is not yet restored, because the pages have no layout yet
-    std::optional<View> pendingView;
-    unsigned int pendingViewId = 0;
 };

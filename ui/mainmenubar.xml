@@ -51,6 +51,10 @@
      <attribute name="accel">&lt;Ctrl&gt;p</attribute>
     </item>
     <item>
+     <attribute name="label" translatable="yes">_Close Tab</attribute>
+     <attribute name="action">win.close-tab</attribute>
+    </item>
+    <item>
      <attribute name="label" translatable="yes">Quit</attribute>
      <attribute name="action">app.quit</attribute>
      <attribute name="hidden-when">macos-menubar</attribute>
@@ -410,6 +414,16 @@
      <attribute name="label" translatable="yes">_Last Page</attribute>
      <attribute name="action">win.goto-last</attribute>
      <attribute name="accel">&lt;Ctrl&gt;End</attribute>
+    </item>
+   </section>
+   <section>
+    <item>
+     <attribute name="label" translatable="yes">Previous _Tab</attribute>
+     <attribute name="action">win.previous-tab</attribute>
+    </item>
+    <item>
+     <attribute name="label" translatable="yes">Ne_xt Tab</attribute>
+     <attribute name="action">win.next-tab</attribute>
     </item>
    </section>
    <section>

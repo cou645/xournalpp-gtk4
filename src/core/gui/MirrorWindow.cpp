@@ -14,6 +14,8 @@
 #include "control/settings/Settings.h"             // for Settings
 #include "control/tools/EditSelection.h"           // for EditSelection
 #include "gui/Layout.h"                            // for Layout
+#include "gui/MainWindow.h"
+#include "control/PdfCache.h"
 #include "gui/Mirrors.h"                           // for Mirrors
 #include "gui/PageView.h"                          // for XojPageView
 #include "gui/XournalView.h"                       // for XournalView
@@ -70,12 +72,14 @@ std::string MirrorWindow::getDescription() const {
     if (this->follow) {
         return _("My view");
     }
-    const auto& pages = this->view->getViewPages();
-    auto it = std::find_if(pages.begin(), pages.end(), [&](auto& pv) { return pv->getPage() == this->page; });
-    if (it == pages.end()) {
+    auto* pageView = findView(this->page);
+    if (!pageView) {
         return _("Deleted page");
     }
-    return std::string(_("Page")) + " " + std::to_string(std::distance(pages.begin(), it) + 1);
+    const auto& pages = pageView->getXournal()->getViewPages();
+    auto it = std::find_if(pages.begin(), pages.end(), [&](auto& pv) { return pv.get() == pageView; });
+    return std::string(_("Page")) + " " + std::to_string(std::distance(pages.begin(), it) + 1) +
+           (pageView->getXournal()->isParked() ? std::string(" (") + _("other tab") + ")" : "");
 }
 
 /* The window */
@@ -330,12 +334,7 @@ void MirrorWindow::sendToPresenter() {
 /* Rendering */
 
 XojPageView* MirrorWindow::findView(const PageRef& p) const {
-    for (auto& pv: this->view->getViewPages()) {
-        if (pv->getPage() == p) {
-            return pv.get();
-        }
-    }
-    return nullptr;
+    return this->view->getControl()->getWindow()->findPageView(p);
 }
 
 void MirrorWindow::invalidate(const PageRef& p, const Range& range) {
@@ -482,7 +481,7 @@ void MirrorWindow::drawArea(cairo_t* cr, int width, int height) {
     }
 
     const double scale = std::min(width / this->region.getWidth(), height / this->region.getHeight());
-    updateBuffer(scale);
+    updateBuffer(scale, pv);
 
     xoj::util::CairoSaveGuard guard(cr);
     // Integer translation: the buffer's pixels match those of the window
@@ -496,7 +495,7 @@ void MirrorWindow::drawArea(cairo_t* cr, int width, int height) {
     drawTools(cr, pv);
 }
 
-void MirrorWindow::updateBuffer(double scale) {
+void MirrorWindow::updateBuffer(double scale, XojPageView* pv) {
     // shortcut: renders on the UI thread, move to a scheduler job if dense pages make the pen lag.
     const int dpiScaling = this->area ? gtk_widget_get_scale_factor(this->area) : 1;
     Document* doc = this->view->getDocument();
@@ -509,7 +508,12 @@ void MirrorWindow::updateBuffer(double scale) {
 
         this->pdfBackground.reset();
         if (this->page->getBackgroundType().isPdfPage() && this->page->isLayerVisible(0)) {
-            if (auto pdfPage = doc->getPdfDocument().getPage(this->page->getPdfPageNr()); pdfPage) {
+            if (auto* cache = pv->getXournal()->getCache(); pv->getXournal()->isParked() && cache) {
+                // The pdf belongs to a hidden tab
+                this->pdfBackground = xoj::view::Mask(dpiScaling, this->region, scale, CAIRO_CONTENT_COLOR_ALPHA);
+                cache->render(this->pdfBackground.get(), this->page->getPdfPageNr(), scale, this->page->getWidth(),
+                              this->page->getHeight());
+            } else if (auto pdfPage = doc->getPdfDocument().getPage(this->page->getPdfPageNr()); pdfPage) {
                 this->pdfBackground = xoj::view::Mask(dpiScaling, this->region, scale, CAIRO_CONTENT_COLOR_ALPHA);
                 pdfPage->render(this->pdfBackground.get());
             }

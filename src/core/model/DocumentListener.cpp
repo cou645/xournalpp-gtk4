@@ -8,9 +8,9 @@ DocumentListener::DocumentListener() = default;
 
 DocumentListener::~DocumentListener() { unregisterListener(); }
 
-void DocumentListener::registerListener(DocumentHandler* handler) {
+void DocumentListener::registerListener(DocumentHandler* handler, bool first) {
     this->handler = handler;
-    handler->addListener(this);
+    handler->addListener(this, first);
 }
 
 void DocumentListener::unregisterListener() {

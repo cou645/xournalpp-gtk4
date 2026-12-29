@@ -40,6 +40,7 @@ enum class Action : size_t {
     EXPORT_AS_PDF,
     EXPORT_AS,
     PRINT,
+    CLOSE_TAB,
     QUIT,
 
     // Menu edit
@@ -89,6 +90,8 @@ enum class Action : size_t {
     GOTO_PREVIOUS_ANNOTATED_PAGE,
     NAVIGATE_BACK,
     NAVIGATE_FORWARD,
+    PREVIOUS_TAB,
+    NEXT_TAB,
 
     // Menu Journal
     NEW_PAGE_BEFORE,

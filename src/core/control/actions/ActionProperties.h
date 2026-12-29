@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "control/AudioController.h"
+#include "control/DocumentTabs.h"
 #include "control/Control.h"
 #include "control/NavigationHistory.h"
 #include "control/ScrollHandler.h"
@@ -76,6 +77,7 @@ struct has_state<a, std::void_t<typename ActionProperties<a>::state_type>>: std:
 /** File Menu **/
 template <>
 struct ActionProperties<Action::NEW_FILE> {
+    static constexpr const char* accelerators[] = {"<Ctrl>N", nullptr};
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) {
         ctrl->clearSelectionEndText();
         ctrl->newFile();
@@ -117,6 +119,21 @@ struct ActionProperties<Action::EXPORT_AS> {
 template <>
 struct ActionProperties<Action::PRINT> {
     static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->print(); }
+};
+template <>
+struct ActionProperties<Action::CLOSE_TAB> {
+    static constexpr const char* accelerators[] = {"<Ctrl>W", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getTabs()->closeActive(); }
+};
+template <>
+struct ActionProperties<Action::PREVIOUS_TAB> {
+    static constexpr const char* accelerators[] = {"<Ctrl><Shift>Tab", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getTabs()->showNeighbour(-1); }
+};
+template <>
+struct ActionProperties<Action::NEXT_TAB> {
+    static constexpr const char* accelerators[] = {"<Ctrl>Tab", nullptr};
+    static void callback(GSimpleAction*, GVariant*, Control* ctrl) { ctrl->getTabs()->showNeighbour(1); }
 };
 template <>
 struct ActionProperties<Action::QUIT> {

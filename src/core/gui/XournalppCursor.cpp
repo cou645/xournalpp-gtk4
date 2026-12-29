@@ -251,6 +251,11 @@ void XournalppCursor::setInvisible(bool invisible) {
 }
 
 
+void XournalppCursor::viewChanged() {
+    this->currentCursor = CRSR_nullptr;
+    updateCursor();
+}
+
 void XournalppCursor::updateCursor() {
     MainWindow* win = control->getWindow();
     if (!win) {

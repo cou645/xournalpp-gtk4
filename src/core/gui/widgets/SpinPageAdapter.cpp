@@ -47,6 +47,7 @@ void SpinPageAdapter::setPage(size_t page) {
     if (this->widget) {
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(this->widget.get()), static_cast<double>(page));
     }
+    this->timeout.cancel();  // Setting the range may have changed the value: this is no wish to go anywhere
 }
 
 void SpinPageAdapter::setMinMaxPage(size_t min, size_t max) {

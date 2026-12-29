@@ -13,7 +13,8 @@
 
 #include <cstddef>  // for size_t
 #include <limits>   // for numeric_limits
-#include <memory>   // for unique_ptr
+#include <memory>
+#include <optional>  // for optional   // for unique_ptr
 #include <string>   // for string
 #include <utility>  // for pair
 #include <vector>   // for vector
@@ -49,10 +50,22 @@ class Rectangle;
 
 class XournalView: public DocumentListener, public ZoomListener {
 public:
-    XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling);
+    XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling, Mirrors* mirrors);
     ~XournalView() override;
 
 public:
+    /// Another tab is about to be shown: keeps everything as it is, and ignores what happens to the other document
+    void park(double zoom, bool zoomFit);
+    /// Shows the document again, which must be Control's Document by now
+    void resume();
+    bool isParked() const;
+    struct Parked {
+        double zoom;
+        bool zoomFit;
+    };
+    /// Only if isParked()
+    const Parked& getParked() const;
+
     // Recalculate the layout width and height amd layout the pages with the updated layout size
     void layoutPages();
 
@@ -180,8 +193,9 @@ private:
 
     GtkWidget* widget = nullptr;
 
-    /// Declared before viewPages, so it outlives them
-    std::unique_ptr<Mirrors> mirrors;
+    Mirrors* mirrors;  ///< Shared by all tabs
+
+    std::optional<Parked> parked;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

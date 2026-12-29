@@ -34,7 +34,7 @@ public:
     void firePageSelected(size_t page);
 
 private:
-    void addListener(DocumentListener* l);
+    void addListener(DocumentListener* l, bool first);
     void removeListener(DocumentListener* l);
 
 private:

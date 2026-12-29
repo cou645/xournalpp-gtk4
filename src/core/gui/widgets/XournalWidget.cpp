@@ -308,6 +308,9 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
+    if (!GTK_XOURNAL(widget)->layout) {
+        return;  // Disposed of
+    }
     GTK_XOURNAL(widget)->view->getMirrors()->queueDraw();
 
 #if GTK_MAJOR_VERSION == 3
@@ -493,10 +496,8 @@ static void gtk_xournal_dispose(GObject* object) {
     g_return_if_fail(GTK_IS_XOURNAL(object));
     GtkXournal* xournal = GTK_XOURNAL(object);
 
-    g_object_unref(xournal->vadjustment);
-    xournal->vadjustment = nullptr;
-    g_object_unref(xournal->hadjustment);
-    xournal->hadjustment = nullptr;
+    g_clear_object(&xournal->vadjustment);
+    g_clear_object(&xournal->hadjustment);
 
     delete xournal->selection;
     xournal->selection = nullptr;
@@ -515,10 +516,10 @@ static void gtk_xournal_set_property(GObject* object, guint prop_id, const GValu
 
     switch (prop_id) {
         case PROP_HADJUSTMENT:
-            xournal->hadjustment = GTK_ADJUSTMENT(g_value_get_object(value));
+            g_set_object(&xournal->hadjustment, GTK_ADJUSTMENT(g_value_get_object(value)));
             break;
         case PROP_VADJUSTMENT:
-            xournal->vadjustment = GTK_ADJUSTMENT(g_value_get_object(value));
+            g_set_object(&xournal->vadjustment, GTK_ADJUSTMENT(g_value_get_object(value)));
             break;
         case PROP_HSCROLL_POLICY:
             if (xournal->hscroll_policy != g_value_get_enum(value)) {

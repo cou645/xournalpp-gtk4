@@ -147,6 +147,15 @@ auto SidebarPreviewBase::scrollToPreview(SidebarPreviewBase* sidebar) -> bool {
             g_idle_add(xoj::util::wrap_for_once_v<scrollToPreview>, sidebar);
             return false;
         }
+#if GTK_MAJOR_VERSION == 4
+        if (gtk_widget_get_height(widget) <= 0) {
+            // Just created: wait for the layout
+            if (gtk_widget_get_mapped(sidebar->scrollableBox.get())) {
+                g_timeout_add(30, xoj::util::wrap_for_once_v<scrollToPreview>, sidebar);
+            }
+            return false;
+        }
+#endif
 
         gtk_adjustment_clamp_page(vadj, y, y + allocation.height);
     }

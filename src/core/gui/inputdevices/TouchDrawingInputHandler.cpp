@@ -26,7 +26,7 @@
 #include "InputUtils.h"    // for InputUtils
 
 TouchDrawingInputHandler::TouchDrawingInputHandler(InputContext* inputContext): PenInputHandler(inputContext) {
-    inputContext->getToolHandler()->addToolChangedListener([&](ToolType newToolType) {
+    inputContext->getToolHandler()->addToolChangedListener(this, [&](ToolType newToolType) {
         InputDeviceClass touchscreenClass =
                 DeviceListHelper::getSourceMapping(GDK_SOURCE_TOUCHSCREEN, this->inputContext->getSettings());
 
@@ -37,7 +37,9 @@ TouchDrawingInputHandler::TouchDrawingInputHandler(InputContext* inputContext): 
     });
 }
 
-TouchDrawingInputHandler::~TouchDrawingInputHandler() = default;
+TouchDrawingInputHandler::~TouchDrawingInputHandler() {
+    inputContext->getToolHandler()->removeToolChangedListener(this);
+}
 
 auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     ToolHandler* toolHandler = this->inputContext->getToolHandler();

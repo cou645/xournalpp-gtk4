@@ -23,7 +23,8 @@ public:
     virtual ~DocumentListener();
 
 public:
-    void registerListener(DocumentHandler* handler);
+    /// @param first call this listener before the others
+    void registerListener(DocumentHandler* handler, bool first = false);
     void unregisterListener();
 
     virtual void documentChanged(DocumentChangeType type);

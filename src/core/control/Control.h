@@ -92,7 +92,8 @@ public:
 
 public:
     /// Asymchronously closes the current document and replaces it by a new file
-    void newFile(fs::path filepath = {});
+    /// Opens an empty document in a new tab
+    void newFile();
 
     /// @brief Shows an open file dialog and opens the selected file after closing the previously opened file
     void askToOpenFile();
@@ -484,6 +485,9 @@ private:
      * "Closes" the document, preparing the editor for a new document.
      */
     void closeDocument();
+
+    /// @param reload if the file is open already, replace it by the one on the disk without asking
+    void openFileInTab(fs::path filepath, std::function<void(bool)> callback, int scrollToPage, bool reload);
 
     /// Finishes everything that refers to the current document and remembers the position in the file
     void prepareToLeaveDocument();

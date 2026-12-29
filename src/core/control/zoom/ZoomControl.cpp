@@ -282,6 +282,27 @@ void ZoomControl::removeZoomListener(ZoomListener* l) {
 void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalView* v, Control* c) {
     this->control = c;
     this->view = v;
+    connectView(widget, v);
+    addZoomListener(v);
+    registerListener(this->control);
+}
+
+void ZoomControl::showView(XournalView* v, double newZoom, bool zoomFit) {
+    std::replace(this->listener.begin(), this->listener.end(), static_cast<ZoomListener*>(this->view),
+                 static_cast<ZoomListener*>(v));
+    this->view = v;
+    this->zoomFitMode = zoomFit;
+    this->zoom = newZoom;
+    this->control->getActionDatabase()->setActionState(Action::ZOOM_FIT, zoomFit);
+    this->control->getActionDatabase()->setActionState(Action::ZOOM, getZoomReal());
+    for (ZoomListener* z: this->listener) {
+        if (z != v) {
+            z->zoomChanged();
+        }
+    }
+}
+
+void ZoomControl::connectView(GtkWidget* widget, XournalView* v) {
 #if GTK_MAJOR_VERSION == 3
     gtk_widget_add_events(widget, GDK_TOUCHPAD_GESTURE_MASK);
     g_signal_connect(widget, "scroll-event", xoj::util::wrap_for_g_callback_v<onScrolledwindowMainScrollEvent>, this);
@@ -309,8 +330,6 @@ void ZoomControl::initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalV
                          static_cast<ZoomControl*>(self)->updateZoomPresentationValue();
                      }),
                      this);
-
-    registerListener(this->control);
 }
 
 void ZoomControl::fireZoomChanged() {

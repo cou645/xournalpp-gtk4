@@ -11,7 +11,8 @@
 #include "control/jobs/XournalScheduler.h"  // for XournalScheduler
 #include "control/settings/Settings.h"      // for Settings
 #include "control/xojfile/SaveHandler.h"    // for SaveHandler
-#include "control/zoom/ZoomControl.h"       // for ZoomControl
+#include "gui/MainWindow.h"                 // for MainWindow
+#include "gui/XournalView.h"                // for XournalView
 #include "model/Document.h"                 // for Document
 #include "model/DocumentHandler.h"          // for DocumentHandler
 #include "undo/UndoRedoHandler.h"           // for UndoRedoHandler
@@ -21,12 +22,13 @@
 
 #include "Control.h"       // for Control
 #include "CrashHandler.h"  // for addEmergencyDocument
+#include "NavigationHistory.h"  // for NavigationHistory
 
 struct DocumentTabs::Parked {
     DocumentHandler noListeners;
     Document doc{&noListeners};
     UndoRedoHandler::State undo;  // After doc: refers to its layers
-    View view{};
+    std::unique_ptr<NavigationHistory> navHistory;
 };
 
 struct DocumentTabs::Tab {
@@ -46,9 +48,6 @@ static void removeFile(const fs::path& file) {
 DocumentTabs::DocumentTabs(Control* control): control(control) { tabs.push_back(std::make_unique<Tab>(Tab{0})); }
 
 DocumentTabs::~DocumentTabs() {
-    if (this->pendingViewId) {
-        g_source_remove(this->pendingViewId);
-    }
     for (auto& tab: tabs) {
         if (tab->parked) {
             removeEmergencyDocument(&tab->parked->doc);
@@ -78,8 +77,6 @@ void DocumentTabs::park() {
     auto* doc = control->getDocument();
     auto* undo = control->getUndoRedoHandler();
     auto parked = std::make_unique<Parked>();
-    parked->view = pendingView.value_or(View{control->getCurrentPageNo(), control->getZoomControl()->getZoomReal(),
-                                             control->getZoomControl()->isZoomFitMode()});
     {
         std::scoped_lock lock(*doc, parked->doc);
         parked->doc = *doc;
@@ -91,6 +88,7 @@ void DocumentTabs::park() {
     // Nothing changes while it is parked, so that one autosave now covers it
     const bool autosave = requestAutosave() && control->getSettings()->isAutosaveEnabled();
     parked->undo = undo->takeState();
+    parked->navHistory = std::exchange(control->navHistory, std::make_unique<NavigationHistory>(control));
     {
         std::lock_guard lock(mutex);
         exchanging = true;
@@ -109,38 +107,22 @@ void DocumentTabs::unpark(size_t index) {
         active = index;
         parked = std::move(tabs[index]->parked);
     }
+    control->getWindow()->showView(index);
     control->closeDocument();
     {
         auto* doc = control->getDocument();
         std::scoped_lock lock(*doc, parked->doc);
         *doc = parked->doc;
     }
+    control->navHistory = std::move(parked->navHistory);
     control->getUndoRedoHandler()->setState(std::move(parked->undo));
     removeEmergencyDocument(&parked->doc);
     {
         std::lock_guard lock(mutex);
         exchanging = false;
     }
+    control->getWindow()->getXournal()->resume();
     control->documentShown();
-    restoreView(parked->view);
-}
-
-void DocumentTabs::restoreView(const View& view) {
-    pendingView = view;
-    if (!pendingViewId) {
-        pendingViewId = g_idle_add_full(
-                G_PRIORITY_DEFAULT_IDLE,
-                +[](gpointer data) -> gboolean {
-                    auto* self = static_cast<DocumentTabs*>(data);
-                    self->pendingViewId = 0;
-                    if (auto view = std::exchange(self->pendingView, std::nullopt); view) {
-                        self->control->getZoomControl()->setZoomFitMode(view->zoomFit);
-                        self->control->showPosition(view->page, view->zoom);
-                    }
-                    return G_SOURCE_REMOVE;
-                },
-                this, nullptr);
-    }
 }
 
 bool DocumentTabs::add() {
@@ -148,12 +130,12 @@ bool DocumentTabs::add() {
         return false;
     }
     park();
-    pendingView.reset();
     {
         std::lock_guard lock(mutex);
         active++;
         tabs.insert(tabs.begin() + static_cast<std::ptrdiff_t>(active), std::make_unique<Tab>(Tab{nextId++}));
     }
+    control->getWindow()->addView(active);
     control->showNewDocument();
     {
         std::lock_guard lock(mutex);
@@ -173,6 +155,94 @@ bool DocumentTabs::activate(size_t index) {
     return true;
 }
 
+size_t DocumentTabs::getActiveId() const { return tabs[active]->id; }
+
+auto DocumentTabs::indexOf(size_t id) const -> std::optional<size_t> {
+    const auto it = std::find_if(tabs.begin(), tabs.end(), [&](auto& tab) { return tab->id == id; });
+    return it == tabs.end() ? std::nullopt : std::make_optional(static_cast<size_t>(it - tabs.begin()));
+}
+
+auto DocumentTabs::find(const fs::path& filepath) const -> std::optional<size_t> {
+    for (size_t i = 0; i < tabs.size(); i++) {
+        Document* doc = tabs[i]->parked ? &tabs[i]->parked->doc : control->getDocument();
+        std::shared_lock lock(*doc);
+        const auto path = doc->getFilepath().empty() ? doc->getPdfFilepath() : doc->getFilepath();
+        if (std::error_code err; !path.empty() && (path == filepath || fs::equivalent(path, filepath, err))) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+bool DocumentTabs::isUnused() const {
+    auto* undo = control->getUndoRedoHandler();
+    Document* doc = control->getDocument();
+    std::shared_lock lock(*doc);
+    return doc->getFilepath().empty() && doc->getPdfFilepath().empty() && !undo->canUndo() && !undo->canRedo() &&
+           !undo->isChanged();
+}
+
+void DocumentTabs::open(fs::path filepath, bool reload, std::function<void(std::function<void(bool)>)> load,
+                        std::function<void(bool)> callback) {
+    whenIdle([=, this]() {
+        if (const auto index = find(filepath); index) {
+            activate(*index);
+            if (!reload) {
+                callback(true);
+                return;
+            }
+        } else if (!isUnused()) {
+            const size_t previous = tabs[active]->id;
+            add();
+            load([this, previous, id = tabs[active]->id, callback](bool success) {
+                if (!success && tabs[active]->id == id) {
+                    closeActive([this, previous](bool) {
+                        if (const auto index = indexOf(previous); index) {
+                            activate(*index);
+                        }
+                    });
+                }
+                callback(success);
+            });
+            return;
+        }
+        control->prepareToLeaveDocument();
+        load(callback);
+    });
+}
+
+void DocumentTabs::show(size_t index) {
+    if (index < tabs.size()) {
+        whenIdle([this, id = tabs[index]->id]() {
+            if (const auto index = indexOf(id); index) {
+                activate(*index);
+            }
+        });
+    }
+}
+
+void DocumentTabs::showNeighbour(int direction) {
+    show((active + tabs.size() + static_cast<size_t>(direction)) % tabs.size());
+}
+
+void DocumentTabs::close(size_t index) {
+    if (index >= tabs.size()) {
+        return;
+    }
+    whenIdle([this, id = tabs[index]->id]() {
+        const auto index = indexOf(id);
+        const size_t shown = tabs[active]->id;
+        if (!index || !activate(*index)) {
+            return;
+        }
+        closeActive([this, shown](bool closed) {
+            if (const auto index = indexOf(shown); closed && index) {
+                activate(*index);
+            }
+        });
+    });
+}
+
 void DocumentTabs::closeActive(std::function<void(bool)> callback) {
     const size_t id = tabs[active]->id;
     control->close(
@@ -187,7 +257,6 @@ void DocumentTabs::closeActive(std::function<void(bool)> callback) {
                         return;
                     }
                     std::unique_ptr<Tab> old;
-                    pendingView.reset();
                     {
                         std::lock_guard lock(mutex);
                         tabs[active]->autosaveDue = false;
@@ -202,12 +271,14 @@ void DocumentTabs::closeActive(std::function<void(bool)> callback) {
                         const size_t next = active + 1 < tabs.size() ? active + 1 : active - 1;
                         const size_t closing = active;
                         unpark(next);
+                        control->getWindow()->removeView(closing);
                         std::lock_guard lock(mutex);
                         old = std::move(tabs[closing]);
                         tabs.erase(tabs.begin() + static_cast<std::ptrdiff_t>(closing));
                         active = next > closing ? next - 1 : next;
                     }
                     removeFile(old->autosaveFile);
+                    control->getWindow()->updateTabTitles();
                     callback(true);
                 });
             },

@@ -4,7 +4,9 @@
 
 #include "DocumentListener.h"  // for DocumentListener
 
-void DocumentHandler::addListener(DocumentListener* l) { this->listener.push_back(l); }
+void DocumentHandler::addListener(DocumentListener* l, bool first) {
+    this->listener.insert(first ? this->listener.begin() : this->listener.end(), l);
+}
 
 void DocumentHandler::removeListener(DocumentListener* l) { this->listener.remove(l); }
 

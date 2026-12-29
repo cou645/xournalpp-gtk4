@@ -214,13 +214,17 @@ void ToolHandler::selectTool(ToolType type) {
 }
 
 void ToolHandler::fireToolChanged() const {
-    for (auto&& listener: this->toolChangeListeners) { listener(this->activeTool->type); }
+    for (auto&& listener: this->toolChangeListeners) { listener.second(this->activeTool->type); }
 
     stateChangeListener->toolChanged();
 }
 
-void ToolHandler::addToolChangedListener(ToolChangedCallback listener) {
-    toolChangeListeners.emplace_back(std::move(listener));
+void ToolHandler::addToolChangedListener(const void* owner, ToolChangedCallback listener) {
+    toolChangeListeners.emplace_back(owner, std::move(listener));
+}
+
+void ToolHandler::removeToolChangedListener(const void* owner) {
+    std::erase_if(toolChangeListeners, [owner](const auto& listener) { return listener.first == owner; });
 }
 
 auto ToolHandler::getTool(ToolType type) const -> Tool& { return *(this->tools[type - TOOL_PEN]); }

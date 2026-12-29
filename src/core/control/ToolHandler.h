@@ -14,6 +14,7 @@
 #include <array>       // for array
 #include <functional>  // for function
 #include <memory>      // for unique_ptr
+#include <utility>  // for pair
 #include <vector>      // for vector
 
 #include "control/ToolEnums.h"               // for ToolSize, ToolType, Draw...
@@ -251,7 +252,9 @@ public:
      * @param listener A callback, called when the user/client
      *  changes tools.
      */
-    void addToolChangedListener(ToolChangedCallback listener);
+    /// @param owner for removeToolChangedListener()
+    void addToolChangedListener(const void* owner, ToolChangedCallback listener);
+    void removeToolChangedListener(const void* owner);
 
     /**
      * @brief Get the Tool of a certain type
@@ -411,7 +414,7 @@ private:
     std::unique_ptr<Tool> mouseButton5Tool;
     std::unique_ptr<Tool> touchDrawingButtonTool;
 
-    std::vector<ToolChangedCallback> toolChangeListeners;
+    std::vector<std::pair<const void*, ToolChangedCallback>> toolChangeListeners;
 
     ToolListener* stateChangeListener = nullptr;
     ActionDatabase* actionDB = nullptr;

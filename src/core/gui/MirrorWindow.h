@@ -38,6 +38,9 @@ public:
     /// @param inPresenter show the mirror on the stage of Kameleon Presenter instead of in a window
     MirrorWindow(XournalView* view, Mirrors* owner, int number, bool inPresenter);
     ~MirrorWindow();
+
+    /// Another tab is shown. A picked area stays visible, even if its page is in a hidden tab.
+    void setView(XournalView* view) { this->view = view; }
     MirrorWindow(const MirrorWindow&) = delete;
     MirrorWindow& operator=(const MirrorWindow&) = delete;
 
@@ -98,9 +101,9 @@ private:
     void drawMainView(cairo_t* cr, int width, int height);
     /// `cr` is in page coordinates
     void drawTools(cairo_t* cr, XojPageView* pv);
-    void updateBuffer(double scale);
+    void updateBuffer(double scale, XojPageView* pv);
 
-    /// @return nullptr if the page is not part of the document (anymore)
+    /// @return nullptr if the page is not part of an open document (anymore)
     XojPageView* findView(const PageRef& page) const;
 
 private:

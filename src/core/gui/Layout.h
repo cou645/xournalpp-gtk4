@@ -42,6 +42,7 @@ class Rectangle;
 class Layout final {
 public:
     Layout(XournalView* view, ScrollHandling* scrollHandling);
+    ~Layout();
 
 public:
     // Todo(Fabian): move to ScrollHandling also it must not depend on Layout

@@ -1,5 +1,6 @@
 #include "XournalView.h"
 
+#include <utility>  // for exchange
 #include <algorithm>  // for max, min
 #include <iterator>   // for begin
 #include <memory>     // for unique_ptr, make_unique
@@ -67,8 +68,8 @@ std::pair<size_t, size_t> XournalView::preloadPageBounds(size_t page, size_t max
     return {lower, upper};
 }
 
-XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling):
-        scrollHandling(scrollHandling), mirrors(std::make_unique<Mirrors>(this)), control(control) {
+XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling, Mirrors* mirrors):
+        scrollHandling(scrollHandling), mirrors(mirrors), control(control) {
     Document* doc = control->getDocument();
     doc->lock_shared();
     if (doc->getPdfPageCount() != 0) {
@@ -76,7 +77,7 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
     }
     doc->unlock_shared();
 
-    registerListener(control);
+    registerListener(control, true);  // The others may ask for the current page
 
     InputContext* inputContext = new InputContext(this, scrollHandling);
     this->widget = gtk_xournal_new(this, inputContext, scrollHandling->getVertical(), scrollHandling->getHorizontal());
@@ -102,8 +103,6 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 
     this->repaintHandler = std::make_unique<RepaintHandler>(this);
 
-    control->getZoomControl()->addZoomListener(this);
-
 #if GTK_MAJOR_VERSION == 3
     gtk_widget_set_can_default(this->widget, true);
     gtk_widget_grab_default(this->widget);
@@ -120,13 +119,21 @@ XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* sc
 XournalView::~XournalView() {
     g_source_remove(this->cleanupTimeout);
 
+    // These refer to the widget. Waits for the jobs using them.
+    delete std::exchange(GTK_XOURNAL(this->widget)->selection, nullptr);
+    this->viewPages.clear();
+
 #if GTK_MAJOR_VERSION == 3
     gtk_widget_destroy(this->widget);
 #else
     // this->widget was ref_sink'd in the constructor (one owning reference held by XournalView,
-    // independent of the GtkScrolledWindow's own reference from being its child). Unparent to
-    // drop out of the widget tree, then release our own reference.
-    gtk_widget_unparent(this->widget);
+    // independent of the GtkScrolledWindow's own reference from being its child). Remove it from
+    // there, so that the scrolled window does not keep a dangling pointer, then release our own reference.
+    if (auto* parent = gtk_widget_get_parent(this->widget); parent) {
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(parent), nullptr);
+    }
+    // GTK may keep the widget a little longer, e.g. if it is under the pointer, but it must not use this view any more
+    g_object_run_dispose(G_OBJECT(this->widget));
     g_object_unref(this->widget);
 #endif
     this->widget = nullptr;
@@ -418,6 +425,9 @@ auto XournalView::getViewFor(size_t pageNr) const -> XojPageView* {
 }
 
 void XournalView::pageSelected(size_t page) {
+    if (this->parked) {
+        return;
+    }
     if (this->currentPage == page && this->lastSelectedPage == page) {
         return;
     }
@@ -462,7 +472,7 @@ void XournalView::pageSelected(size_t page) {
 
 auto XournalView::getControl() const -> Control* { return control; }
 
-auto XournalView::getMirrors() const -> Mirrors* { return mirrors.get(); }
+auto XournalView::getMirrors() const -> Mirrors* { return mirrors; }
 
 void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
     double zoom = getZoom();
@@ -615,6 +625,9 @@ void XournalView::zoomChanged() {
 }
 
 void XournalView::pageSizeChanged(size_t page) {
+    if (this->parked) {
+        return;
+    }
     layoutPages();
     if (page != npos && page < this->viewPages.size()) {
         this->mirrors->invalidate(this->viewPages[page]->getPage());
@@ -623,6 +636,9 @@ void XournalView::pageSizeChanged(size_t page) {
 }
 
 void XournalView::pageChanged(size_t page) {
+    if (this->parked) {
+        return;
+    }
     if (page != npos && page < this->viewPages.size()) {
         this->mirrors->invalidate(this->viewPages[page]->getPage());
         this->viewPages[page]->rerenderPage();
@@ -630,6 +646,9 @@ void XournalView::pageChanged(size_t page) {
 }
 
 void XournalView::pageDeleted(size_t page) {
+    if (this->parked) {
+        return;
+    }
     this->mirrors->changed();  // Page numbers
     const size_t currentPageNo = control->getCurrentPageNo();
 
@@ -657,6 +676,9 @@ auto XournalView::getTextEditor() const -> TextEditor* {
 auto XournalView::getCache() const -> PdfCache* { return this->cache.get(); }
 
 void XournalView::pageInserted(size_t page) {
+    if (this->parked) {
+        return;
+    }
     this->mirrors->changed();  // Page numbers
     Document* doc = control->getDocument();
     doc->lock_shared();
@@ -671,7 +693,26 @@ void XournalView::pageInserted(size_t page) {
     layout->updateVisibility();
 }
 
-auto XournalView::getZoom() const -> double { return control->getZoomControl()->getZoom(); }
+auto XournalView::getZoom() const -> double {
+    return this->parked ? this->parked->zoom : control->getZoomControl()->getZoom();
+}
+
+void XournalView::park(double zoom, bool zoomFit) { this->parked = Parked{zoom, zoomFit}; }
+
+void XournalView::resume() {
+    this->parked.reset();
+
+    // These may have changed in the meantime
+    onSettingsChanged();
+    layoutPages();
+    auto* zoomControl = control->getZoomControl();
+    zoomControl->updateZoomFitValue();
+    zoomControl->updateZoomPresentationValue();
+}
+
+auto XournalView::isParked() const -> bool { return this->parked.has_value(); }
+
+auto XournalView::getParked() const -> const Parked& { return *this->parked; }
 
 auto XournalView::getDpiScaleFactor() const -> int { return gtk_widget_get_scale_factor(widget); }
 
@@ -797,6 +838,9 @@ auto XournalView::isPageVisible(size_t page, int* visibleHeight) const -> bool {
 }
 
 void XournalView::documentChanged(DocumentChangeType type) {
+    if (this->parked) {
+        return;
+    }
     this->mirrors->changed();  // Page numbers
     if (type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE) {
         return;
@@ -804,7 +848,7 @@ void XournalView::documentChanged(DocumentChangeType type) {
 
     XournalScheduler* scheduler = this->control->getScheduler();
     scheduler->lock();
-    scheduler->removeAllJobs();
+    // The jobs for the pages are removed with their views. Those of other tabs must stay.
 
     clearSelection();
 

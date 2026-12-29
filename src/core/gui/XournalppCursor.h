@@ -26,6 +26,8 @@ public:
 
     void setCursorBusy(bool busy);
     void updateCursor();
+    /// Another tab is shown, whose widget does not have the cursor yet
+    void viewChanged();
 
     void setMouseSelectionType(CursorSelectionType selectionType);
 

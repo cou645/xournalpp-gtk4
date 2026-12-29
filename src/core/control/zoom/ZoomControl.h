@@ -121,6 +121,10 @@ public:
     void removeZoomListener(ZoomListener* listener);
 
     void initZoomHandler(GtkWidget* window, GtkWidget* widget, XournalView* v, Control* c);
+    /// Handles the input for the view of another tab too. See showView()
+    void connectView(GtkWidget* widget, XournalView* v);
+    /// Another tab is shown: takes over its zoom without changing its scroll position
+    void showView(XournalView* v, double zoom, bool zoomFit);
 
     /**
      * Call this before any zoom is done, it saves the current page and position
