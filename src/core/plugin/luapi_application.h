@@ -14,6 +14,7 @@
 #include <exception>  // for exception
 #include <limits>     // for numeric_limits
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <unordered_set>
 
@@ -1023,7 +1024,10 @@ static void addStrokeHelper(lua_State* L, std::unique_ptr<Stroke> stroke) {
     lua_pop(L, 5);  // Finally done with all that Lua data.
 
     // Add the stroke
-    layer->addElement(std::move(stroke));
+    {
+        std::lock_guard lock(*ctrl->getDocument());  // a render job may be reading the layer
+        layer->addElement(std::move(stroke));
+    }
     return;
 }
 
@@ -1505,7 +1509,10 @@ static int applib_addTexts(lua_State* L) {
 
         // Finish building the Text and apply it to the layer.
         texts.push_back(text.get());
-        layer->addElement(std::move(text));
+        {
+            std::lock_guard lock(*control->getDocument());  // a render job may be reading the layer
+            layer->addElement(std::move(text));
+        }
         // Onto the next text
     }
 
