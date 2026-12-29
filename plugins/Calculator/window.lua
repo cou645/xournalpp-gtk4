@@ -1,7 +1,25 @@
--- The window in which a surface is turned by dragging. Needs lgi. Not LuaGObject: it uses a newer GIRepository library,
--- and Xournal++ crashes if another plugin has loaded lgi, as both cannot be used in one program.
-local lgi = require("lgi")
-local Gtk, Gdk, Gio = lgi.require("Gtk", "4.0"), lgi.require("Gdk", "4.0"), lgi.require("Gio", "2.0")
+-- The window in which a surface is turned by dragging
+
+-- LuaGObject if possible, else lgi. Never both: Xournal++ crashes when two plugins load different ones, so an lgi
+-- which is in memory already wins. The plugins Calculator and XournalppMcp choose the same way.
+local function loaded(name)
+  local f = io.open("/proc/self/maps")
+  local maps = f and f:read("a") or ""
+  if f then f:close() end
+  return maps:find(name, 1, true) ~= nil
+end
+
+local function gobject()
+  if not loaded("libgirepository-1.0") then
+    local ok, lib = pcall(require, "LuaGObject")
+    if ok then return lib end
+    if loaded("libgirepository-2.0") then error(lib) end
+  end
+  return require("lgi")
+end
+
+local lib = gobject()
+local Gtk, Gdk, Gio = lib.require("Gtk", "4.0"), lib.require("Gdk", "4.0"), lib.require("Gio", "2.0")
 
 local open  -- the window which is shown now
 local window = {}
