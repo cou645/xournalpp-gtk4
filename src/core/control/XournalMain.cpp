@@ -21,6 +21,7 @@
 #include <glib.h>         // for GOptionEntry, gchar, G_O...
 #include <libintl.h>      // for bindtextdomain, textdomain
 
+#include "control/DocumentTabs.h"            // for DocumentTabs
 #include "control/RecentManager.h"           // for RecentManager
 #include "control/jobs/BaseExportJob.h"      // for ExportBackgroundType
 #include "control/jobs/XournalScheduler.h"   // for XournalScheduler
@@ -37,6 +38,7 @@
 #include "undo/UndoRedoHandler.h"            // for UndoRedoHandler
 #include "util/PathUtil.h"                   // for getConfigFolder, openFil...
 #include "util/PlaceholderString.h"          // for PlaceholderString
+#include "util/StringUtils.h"                // for char_cast
 #include "util/Util.h"                       // for execInUiThread
 #include "util/VersionInfo.h"                // for getVersionInfo
 #include "util/XojMsgBox.h"                  // for XojMsgBox
@@ -124,31 +126,64 @@ static void deleteFile(const fs::path& file, GtkWindow* win) {
     }
 }
 
-void checkForEmergencySave(Control* control) {
-    auto file = Util::getConfigFile("emergencysave.xopp");
-
-    if (!fs::exists(file)) {
+/// Opens the files one after the other, each in its own tab. The first one replaces the current document
+void restoreEmergencySaves(Control* ctrl, std::vector<fs::path> files, bool first) {
+    if (files.empty() || (!first && !ctrl->getTabs()->add())) {
         return;
     }
+    const auto file = files.front();
+    files.erase(files.begin());
+    ctrl->openFileWithoutSavingTheCurrentDocument(
+            file, false, -1, [ctrl, file, files = std::move(files), first](bool success) {
+                if (success) {
+                    ctrl->getDocument()->setFilepath("");
 
-    const std::string msg = _("Xournal++ crashed last time. Would you like to restore the last edited file?");
-    enum { DELETE_FILE = 1, RESTORE_FILE };
-    XojMsgBox::askQuestion(
-            control->getGtkWindow(), _("Recovery file detected"), msg,
-            {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
-            [file = std::move(file), ctrl = control](int response) mutable {
-                if (response == DELETE_FILE) {
+                    // Todo Make sure the document is changed + ask for saving
+                    ctrl->getUndoRedoHandler()->addUndoAction(std::make_unique<EmergencySaveRestore>());
                     deleteFile(file, ctrl->getGtkWindow());
-                } else if (response == RESTORE_FILE) {
-                    ctrl->openFileWithoutSavingTheCurrentDocument(file, false, -1, [ctrl, file](bool) {
-                        ctrl->getDocument()->setFilepath("");
-
-                        // Todo Make sure the document is changed + ask for saving
-                        ctrl->getUndoRedoHandler()->addUndoAction(std::make_unique<EmergencySaveRestore>());
-                        deleteFile(file, ctrl->getGtkWindow());
-                    });
+                } else if (!first) {
+                    ctrl->getTabs()->closeActive();
                 }
+                Util::execInUiThread([ctrl, files]() { restoreEmergencySaves(ctrl, files, false); });
             });
+}
+
+void checkForEmergencySave(Control* control) {
+    std::vector<fs::path> files;
+    std::error_code err;
+    for (const auto& entry: fs::directory_iterator(Util::getConfigFolder(), err)) {
+        const auto name = std::string(char_cast(entry.path().filename().u8string()));
+        if (name.starts_with("emergencysave") && name.ends_with(".xopp")) {
+            files.push_back(entry.path());
+        }
+    }
+    if (files.empty()) {
+        return;
+    }
+    // emergencysave.xopp, the document that was shown, comes first
+    std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
+        const auto& x = a.native();
+        const auto& y = b.native();
+        return x.size() != y.size() ? x.size() < y.size() : x < y;
+    });
+
+    const std::string msg =
+            files.size() == 1 ?
+                    _("Xournal++ crashed last time. Would you like to restore the last edited file?") :
+                    FS(_F("Xournal++ crashed last time. Would you like to restore the last {1} edited files?") %
+                       files.size());
+    enum { DELETE_FILE = 1, RESTORE_FILE };
+    XojMsgBox::askQuestion(control->getGtkWindow(), _("Recovery file detected"), msg,
+                           {{_("Delete file"), DELETE_FILE}, {_("Restore file"), RESTORE_FILE}},
+                           [files = std::move(files), ctrl = control](int response) {
+                               if (response == DELETE_FILE) {
+                                   for (const auto& file: files) {
+                                       deleteFile(file, ctrl->getGtkWindow());
+                                   }
+                               } else if (response == RESTORE_FILE) {
+                                   restoreEmergencySaves(ctrl, files, true);
+                               }
+                           });
 }
 
 namespace {

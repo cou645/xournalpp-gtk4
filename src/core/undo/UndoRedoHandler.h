@@ -29,8 +29,26 @@ public:
     virtual ~UndoRedoListener() = default;
 };
 
-class UndoRedoHandler {
+/// What belongs to one document
+struct UndoRedoState {
+    std::deque<UndoActionPtr> undoList;
+    std::deque<UndoActionPtr> redoList;
+
+    UndoAction* savedUndo = nullptr;
+    UndoAction* autosavedUndo = nullptr;
+
+    bool isChanged() const;
+};
+
+class UndoRedoHandler: private UndoRedoState {
 public:
+    using State = UndoRedoState;
+
+    /// Hands over the history, e.g. to keep it while another document is shown. Leaves an empty history
+    State takeState();
+    /// Replaces the history. The document it belongs to must be the current one
+    void setState(State state);
+
     explicit UndoRedoHandler(Control* control);
     virtual ~UndoRedoHandler();
 
@@ -50,7 +68,7 @@ public:
     void fireUpdateUndoRedoButtons(const std::vector<PageRef>& pages);
     void addUndoRedoListener(UndoRedoListener* listener);
 
-    bool isChanged();
+    using UndoRedoState::isChanged;
     bool isChangedAutosave();
     void documentAutosaved();
     void documentSaved();
@@ -60,12 +78,6 @@ private:
     void printContents();
 
 private:
-    std::deque<UndoActionPtr> undoList;
-    std::deque<UndoActionPtr> redoList;
-
-    UndoAction* savedUndo = nullptr;
-    UndoAction* autosavedUndo = nullptr;
-
     std::vector<UndoRedoListener*> listener;
 
     Control* control = nullptr;

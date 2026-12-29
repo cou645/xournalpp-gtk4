@@ -34,6 +34,7 @@
 #include "control/layer/LayerController.h"
 #include "control/pagetype/PageTypeHandler.h"
 #include "control/settings/Settings.h"
+#include "control/DocumentTabs.h"
 #include "control/tools/EditSelection.h"
 #include "control/tools/ImageHandler.h"
 #include "control/tools/TextEditor.h"
@@ -3881,6 +3882,56 @@ static int applib_mirror(lua_State* L) {
 }
 
 
+/**
+ * The documents that are open at the same time.
+ *
+ * @param command string|nil what to do:
+ *   nil: nothing
+ *   "new": open an empty document in a new tab
+ *   "activate": show the tab with the given index
+ *   "close": close the active tab, asking to save its changes
+ * @param index integer for "activate", from 1
+ * @return {title:string, filepath:string, changed:boolean, active:boolean}[]
+ *
+ * Example: for i, tab in ipairs(app.tabs()) do print(i, tab.title) end
+ *          app.tabs("activate", 2)
+ **/
+static int applib_tabs(lua_State* L) {
+    auto* tabs = Plugin::getPluginFromLua(L)->getControl()->getTabs();
+    static const char* const commands[] = {"", "new", "activate", "close", nullptr};
+    bool ok = true;
+    switch (luaL_checkoption(L, 1, "", commands)) {
+        case 1:
+            ok = tabs->add();
+            break;
+        case 2:
+            ok = tabs->activate(static_cast<size_t>(luaL_checkinteger(L, 2) - 1));
+            break;
+        case 3:
+            tabs->closeActive();
+            break;
+    }
+    if (!ok) {
+        return luaL_error(L, "There is no such tab, or the document is being saved or exported");
+    }
+
+    lua_newtable(L);
+    lua_Integer n = 0;
+    for (const auto& tab: tabs->list()) {
+        lua_newtable(L);
+        lua_pushstring(L, tab.title.c_str());
+        lua_setfield(L, -2, "title");
+        lua_pushstring(L, char_cast(tab.filepath.u8string().c_str()));
+        lua_setfield(L, -2, "filepath");
+        lua_pushboolean(L, tab.changed);
+        lua_setfield(L, -2, "changed");
+        lua_pushboolean(L, tab.active);
+        lua_setfield(L, -2, "active");
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+}
+
 static const luaL_Reg applib[] = {
         {"openDialog", applib_openDialog},
         {"getActionState", applib_getActionState},
@@ -3936,6 +3987,7 @@ static const luaL_Reg applib[] = {
         {"getFont", applib_getFont},
         {"setFont", applib_setFont},
         {"addTimerCallback", applib_addTimerCallback},
+        {"tabs", applib_tabs},
         {"mirror", applib_mirror},
         // Placeholder
         // {"MSG_BT_OK", nullptr},

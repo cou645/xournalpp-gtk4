@@ -205,7 +205,16 @@ void UndoRedoHandler::fireUpdateUndoRedoButtons(const std::vector<PageRef>& page
 
 void UndoRedoHandler::addUndoRedoListener(UndoRedoListener* listener) { this->listener.emplace_back(listener); }
 
-auto UndoRedoHandler::isChanged() -> bool {
+auto UndoRedoHandler::takeState() -> State {
+    return std::exchange(static_cast<UndoRedoState&>(*this), UndoRedoState{});
+}
+
+void UndoRedoHandler::setState(State state) {
+    static_cast<UndoRedoState&>(*this) = std::move(state);
+    fireUpdateUndoRedoButtons({});
+}
+
+auto UndoRedoState::isChanged() const -> bool {
     if (this->undoList.empty()) {
         return this->savedUndo;
     }

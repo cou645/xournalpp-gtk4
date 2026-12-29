@@ -1,5 +1,6 @@
 #include "CrashHandler.h"
 
+#include <array>
 #include <atomic>
 #include <csignal>
 #include <iostream>
@@ -13,6 +14,7 @@
 #include "filesystem.h"  // for path
 
 static std::atomic<const Document*> document = nullptr;
+static std::array<std::atomic<const Document*>, 256> furtherDocuments{};
 static std::atomic<int> alreadyCrashed = 0;
 
 extern "C" void forceClose(int sig) {
@@ -23,23 +25,49 @@ extern "C" void forceClose(int sig) {
 
 void setEmergencyDocument(const Document* doc) { document = doc; }
 
-void emergencySave() {
-    if (document == nullptr) {
-        return;
+void addEmergencyDocument(const Document* doc) {
+    for (auto& slot: furtherDocuments) {
+        const Document* expected = nullptr;
+        if (slot.compare_exchange_strong(expected, doc)) {
+            return;
+        }
     }
+    g_warning("Too many open documents: one of them would not be saved in case of a crash");
+}
 
-    std::cerr << "Trying to emergency save the current open document..." << std::endl;
+void removeEmergencyDocument(const Document* doc) {
+    for (auto& slot: furtherDocuments) {
+        const Document* expected = doc;
+        slot.compare_exchange_strong(expected, nullptr);
+    }
+}
 
-    auto const& filepath = Util::getConfigFile("emergencysave.xopp");
-
+static void emergencySave(const Document* doc, const fs::path& filepath) {
     SaveHandler handler;
-    handler.prepareSave(document, filepath);
+    handler.prepareSave(doc, filepath);
     handler.saveTo(filepath);
 
     if (!handler.getErrorMessage().empty()) {
         std::cerr << "Error: " << handler.getErrorMessage() << std::endl;
     } else {
         std::cerr << "Successfully saved document to \"" << char_cast(filepath.u8string()) << "\"" << std::endl;
+    }
+}
+
+void emergencySave() {
+    if (document) {
+        std::cerr << "Trying to emergency save the current open document..." << std::endl;
+        emergencySave(document, Util::getConfigFile("emergencysave.xopp"));
+    }
+    int n = 2;
+    for (auto& slot: furtherDocuments) {
+        if (const Document* doc = slot; doc) {
+            fs::path filepath;
+            do {  // Do not overwrite the files of an earlier crash
+                filepath = Util::getConfigFile("emergencysave-" + std::to_string(n++) + ".xopp");
+            } while (fs::exists(filepath));
+            emergencySave(doc, filepath);
+        }
     }
 }
 

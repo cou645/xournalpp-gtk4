@@ -56,6 +56,7 @@ class BaseExportJob;
 class LayerController;
 class PluginController;
 class Document;
+class DocumentTabs;
 class EditSelection;
 class Element;
 class MainWindow;
@@ -304,8 +305,12 @@ public:
     void block(const std::string& name);
     void unblock();
 
-    void setLastAutosaveFile(fs::path newAutosaveFile);
-    void deleteLastAutosaveFile();
+    /// Is a job such as saving or exporting using the document?
+    bool isBlocked() const { return this->isBlocking; }
+
+    /// The documents that are open at the same time
+    DocumentTabs* getTabs() const { return this->tabs.get(); }
+    void startAutosave();
     void setClipboardHandlerSelection(EditSelection* selection);
 
     void addChangedDocumentListener(DocumentListener* dl);
@@ -480,6 +485,14 @@ private:
      */
     void closeDocument();
 
+    /// Finishes everything that refers to the current document and remembers the position in the file
+    void prepareToLeaveDocument();
+    /// Updates the window after another document was put in place
+    void documentShown();
+    void showPosition(size_t page, double zoom);
+    /// Replaces the current document by an empty one. See replaceDocument()
+    void showNewDocument();
+
     /**
      * Forcibly replaces the opened document.
      * WARNING: Be sure the active document has been saved (or discarded) before calling replaceDocument()
@@ -578,7 +591,8 @@ private:
      * The autosave handler ID
      */
     guint autosaveTimeout = 0;
-    fs::path lastAutosaveFilename;
+    std::unique_ptr<DocumentTabs> tabs;
+    friend class DocumentTabs;
 
     XournalScheduler* scheduler;
 

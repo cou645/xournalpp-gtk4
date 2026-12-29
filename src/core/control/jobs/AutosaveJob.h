@@ -13,9 +13,11 @@
 
 #include <string>  // for string
 
-#include "Job.h"  // for Job, JobType
+#include "Job.h"         // for Job, JobType
+#include "filesystem.h"  // for path
 
 class Control;
+class SaveHandler;
 
 class AutosaveJob: public Job {
 public:
@@ -31,6 +33,9 @@ public:
     JobType getType() override;
 
 private:
+    /// @return error message, empty if everything went well
+    static std::string write(SaveHandler& handler, const fs::path& filepath);
+
     Control* control = nullptr;
     std::string error;
 };

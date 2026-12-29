@@ -115,6 +115,7 @@
 #include "view/overlays/OverlayView.h"                           // for Over...
 
 #include "CrashHandler.h"                    // for emer...
+#include "DocumentTabs.h"                    // for DocumentTabs
 #include "LatexController.h"                 // for Late...
 #include "PageBackgroundChangeController.h"  // for Page...
 #include "PrintHandler.h"                    // for print
@@ -156,6 +157,8 @@ Control::Control(GApplication* gtkApp, GladeSearchpath* gladeSearchPath, bool di
     // for crashhandling
     setEmergencyDocument(this->doc);
 
+    this->tabs = std::make_unique<DocumentTabs>(this);
+
 
     this->zoom = new ZoomControl();
     this->zoom->setZoomStep(this->settings->getZoomStep() / 100.0);
@@ -183,8 +186,8 @@ Control::~Control() {
     g_source_remove(this->changeTimout);
     this->enableAutosave(false);
 
-    deleteLastAutosaveFile();
     this->scheduler->stop();
+    this->tabs.reset();
     this->changedPages.clear();  // can be removed, will be done by implicit destructor
 
     delete this->pluginController;
@@ -227,32 +230,6 @@ struct Control::MissingPdfData {
     bool wasPdfAttached;
     fs::path missingFileName;
 };
-
-void Control::setLastAutosaveFile(fs::path newAutosaveFile) {
-    try {
-        if (!this->lastAutosaveFilename.empty() && !fs::equivalent(newAutosaveFile, this->lastAutosaveFilename) &&
-            fs::exists(newAutosaveFile)) {
-            deleteLastAutosaveFile();
-        }
-    } catch (const fs::filesystem_error& e) {
-        auto fmtstr = FS(_F("Filesystem error: {1}") % e.what());
-        Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
-    }
-    this->lastAutosaveFilename = std::move(newAutosaveFile);
-}
-
-void Control::deleteLastAutosaveFile() {
-    try {
-        if (fs::exists(this->lastAutosaveFilename)) {
-            fs::remove(this->lastAutosaveFilename);
-        }
-    } catch (const fs::filesystem_error& e) {
-        auto fmtstr = FS(_F("Could not remove old autosave file \"{1}\": {2}") % this->lastAutosaveFilename.u8string() %
-                         e.what());
-        Util::execInUiThread([fmtstr, win = getGtkWindow()]() { XojMsgBox::showErrorToUser(win, fmtstr); });
-    }
-    this->lastAutosaveFilename.clear();
-}
 
 auto Control::checkChangedDocument(Control* control) -> bool {
     if (!control->doc->try_lock_shared()) {
@@ -333,16 +310,19 @@ void Control::initWindow(MainWindow* win) {
 }
 
 auto Control::autosaveCallback(Control* control) -> bool {
-    if (!control->undoRedo->isChangedAutosave()) {
+    if (!control->tabs->requestAutosave()) {
         // do nothing, nothing changed
         return true;
     }
 
-    auto* job = new AutosaveJob(control);
-    control->scheduler->addJob(job, JOB_PRIORITY_NONE);
-    job->unref();
-
+    control->startAutosave();
     return true;
+}
+
+void Control::startAutosave() {
+    auto* job = new AutosaveJob(this);
+    this->scheduler->addJob(job, JOB_PRIORITY_NONE);
+    job->unref();
 }
 
 void Control::enableAutosave(bool enable) {
@@ -1852,11 +1832,17 @@ void Control::fileLoaded(int scrollToPage) {
         zoom->setZoomFitMode(true);
     }
 
+    documentShown();
+}
+
+void Control::documentShown() {
     updateWindowTitle();
     win->getXournal()->forceUpdatePagenumbers();
     getCursor()->updateCursor();
     updatePageActions();
 }
+
+void Control::showNewDocument() { replaceDocument(createNewDocument(this, fs::path(), std::nullopt), -1); }
 
 enum class MissingPdfDialogOptions : gint { USE_PROPOSED, SELECT_OTHER, REMOVE, CANCEL };
 
@@ -1949,19 +1935,22 @@ public:
  * Load the data after processing the document...
  */
 auto Control::loadMetadataCallback(MetadataCallbackData* data) -> bool {
-    ZoomControl* zoom = data->ctrl->zoom;
+    data->ctrl->showPosition(as_unsigned(data->md.page), data->md.zoom);
+    // Do not call again!
+    return false;
+}
+
+void Control::showPosition(size_t page, double newZoom) {
     if (zoom->isZoomPresentationMode()) {
-        data->ctrl->setViewPresentationMode(true);
+        setViewPresentationMode(true);
     } else if (zoom->isZoomFitMode()) {
         zoom->updateZoomFitValue();
         zoom->setZoomFitMode(true);
     } else {
         zoom->setZoomFitMode(false);
-        zoom->setZoom(data->md.zoom * zoom->getZoom100Value());
+        zoom->setZoom(newZoom * zoom->getZoom100Value());
     }
-    data->ctrl->scrollHandler->scrollToPage(as_unsigned(data->md.page));
-    // Do not call again!
-    return false;
+    scrollHandler->scrollToPage(page);
 }
 
 void Control::loadMetadata(MetadataEntry md) {
@@ -2207,20 +2196,12 @@ void Control::quit(bool allowCancel) {
         }
     };
 
-    this->close(std::move(afterClosed), true, allowCancel);
+    this->tabs->askToSaveAll(std::move(afterClosed), allowCancel);
 }
 
 void Control::close(std::function<void(bool)> callback, const bool allowDestroy, const bool allowCancel,
                     const bool forceClose) {
-    clearSelectionEndText();
-
-    doc->lock_shared();
-    auto const& file = doc->getEvMetadataFilename();
-    doc->unlock_shared();
-    metadata->storeMetadata(file, static_cast<int>(getCurrentPageNo()), zoom->getZoomReal());
-    metadata->documentChanged();
-
-    resetGeometryTool();
+    prepareToLeaveDocument();
 
     bool safeToClose = forceClose || !undoRedo->isChanged();
     if (!safeToClose) {
@@ -2256,6 +2237,18 @@ void Control::close(std::function<void(bool)> callback, const bool allowDestroy,
         }
         callback(true);
     }
+}
+
+void Control::prepareToLeaveDocument() {
+    clearSelectionEndText();
+
+    doc->lock_shared();
+    auto const& file = doc->getEvMetadataFilename();
+    doc->unlock_shared();
+    metadata->storeMetadata(file, static_cast<int>(getCurrentPageNo()), zoom->getZoomReal());
+    metadata->documentChanged();
+
+    resetGeometryTool();
 }
 
 void Control::closeDocument() {
