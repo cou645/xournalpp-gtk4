@@ -77,7 +77,7 @@ local function sample(f, from, to, count, jump)
 end
 
 local function newDrawing(width, height)
-  return {strokes = {}, texts = {}, width = width, height = height}
+  return {strokes = {}, width = width, height = height}
 end
 
 local function addStroke(d, x, y, colour, width)
@@ -86,9 +86,39 @@ local function addStroke(d, x, y, colour, width)
   end
 end
 
-local function addText(d, s, x, y, align, colour)
-  local width = utf8.len(s) * FONT * 0.55
-  d.texts[#d.texts + 1] = {text = s, x = x - width * align, y = y, color = colour or GREY, font = {name = "Sans", size = FONT}}
+-- What labels are made of: lines of x, y pairs, 4 wide and 6 high. As pen strokes, the eraser removes labels too
+local GLYPHS = {
+  ["0"] = {{1,0, 3,0, 4,1, 4,5, 3,6, 1,6, 0,5, 0,1, 1,0}},
+  ["1"] = {{0.5,1.5, 2,0, 2,6}},
+  ["2"] = {{0,1, 1,0, 3,0, 4,1, 4,2, 0,6, 4,6}},
+  ["3"] = {{0,0, 4,0, 2,2.5, 3,2.5, 4,3.5, 4,5, 3,6, 1,6, 0,5}},
+  ["4"] = {{3,6, 3,0, 0,4, 4,4}},
+  ["5"] = {{4,0, 0,0, 0,2.5, 3,2.5, 4,3.5, 4,5, 3,6, 0,6}},
+  ["6"] = {{3,0, 1,1.5, 0,3.5, 0,5, 1,6, 3,6, 4,5, 4,4, 3,3, 1,3, 0,4}},
+  ["7"] = {{0,0, 4,0, 1.5,6}},
+  ["8"] = {{1,3, 0,2, 0,1, 1,0, 3,0, 4,1, 4,2, 3,3, 1,3, 0,4, 0,5, 1,6, 3,6, 4,5, 4,4, 3,3}},
+  ["9"] = {{1,6, 3,4.5, 4,2.5, 4,1, 3,0, 1,0, 0,1, 0,2, 1,3, 3,3, 4,2}},
+  ["-"] = {{0.5,3.3, 3.5,3.3}},
+  ["."] = {{1.8,5.7, 2.2,6}},
+  ["×"] = {{0.5,2, 3.5,5}, {3.5,2, 0.5,5}},
+  ["^"] = {{0.5,2, 2,0, 3.5,2}},
+  x = {{0,2, 4,6}, {4,2, 0,6}},
+  y = {{0,2, 2,5}, {4,2, 1,8}},
+  z = {{0,2, 4,2, 0,6, 4,6}},
+}
+
+local function addText(d, s, x, y, align)
+  local step, size = FONT * 0.55, FONT * 0.12
+  x = math.max(0, math.min(x - utf8.len(s) * step * align, d.width - utf8.len(s) * step))
+  y = math.max(0, y + FONT * 0.34)
+  for _, code in utf8.codes(s) do
+    for _, line in ipairs(GLYPHS[utf8.char(code)]) do
+      local px, py = {}, {}
+      for i = 1, #line, 2 do px[#px + 1], py[#py + 1] = x + line[i] * size * 0.8, y + line[i + 1] * size end
+      addStroke(d, px, py, GREY, 0.5)
+    end
+    x = x + step
+  end
 end
 
 -- Adds the pieces of a curve that lie between top and bottom
@@ -373,7 +403,7 @@ local function parse(lines)
 end
 
 -- lines: the typed lines. turn, tilt: degrees, for surfaces only.
--- Returns {strokes, texts, width, height, surface}, or raises a message
+-- Returns {strokes, width, height, surface}, or raises a message
 function graph.build(lines, turn, tilt)
   local formulas, kind, from, to = parse(lines)
   local d = (kind == "y" and curves or surfaces)(formulas, from, to, turn, tilt or 30)

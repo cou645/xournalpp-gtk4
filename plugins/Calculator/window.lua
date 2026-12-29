@@ -54,12 +54,6 @@ local function paint(cr, width, height, d)
     setColour(cr, face.color)
     cr:stroke()
   end
-  for _, t in ipairs(d.texts) do
-    setColour(cr, t.color)
-    cr:set_font_size(t.font.size)
-    cr:move_to(t.x, t.y + t.font.size)
-    cr:show_text(t.text)
-  end
 end
 
 -- view: from graph.view. put(turn, tilt) is called for the button

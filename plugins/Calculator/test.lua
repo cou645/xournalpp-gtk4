@@ -70,6 +70,9 @@ for tilt = 5, 90, 17 do
 end
 assert(graph.view({"y = x"}) == nil)
 assert(#graph.view({"z = sqrt(9-x^2-y^2)"})(30, 30).faces < 400)  -- nothing outside of the dome
+for _, formula in ipairs({"y = x*1.5e-20", "y = x*3.7e20", "z = x*1e-9", "y = x from 0.0012 to 0.0034"}) do  -- labels in all their forms
+  for _, s in ipairs(graph.build({formula}, 30).strokes) do assert(math.min(table.unpack(s.x)) >= 0, formula) end
+end
 fails("unknown: foo", "y = foo*x")
 fails("unknown: y", "y = x*y")
 fails("no real answer", "y = sqrt(-1-x^2)")

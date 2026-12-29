@@ -89,9 +89,8 @@ local drawn = {}    -- the last graph of each formula: its elements, to replace 
 
 -- Finds a graph again, wherever it was moved. Returns nil if any part was changed, erased or resized
 local function findGraph(g)
-  local strokes, texts, dx, dy = {}, {}, nil, nil
+  local strokes, dx, dy = {}, nil, nil
   for _, s in ipairs(app.getStrokes("layer")) do strokes[s.ref] = s end
-  for _, t in ipairs(app.getTexts("layer")) do texts[t.ref] = t end
   local function same(x, y, old)
     dx, dy = dx or x - old.x, dy or y - old.y
     return math.abs(x - old.x - dx) < 0.01 and math.abs(y - old.y - dy) < 0.01
@@ -99,10 +98,6 @@ local function findGraph(g)
   for ref, old in pairs(g.strokes) do
     local s = strokes[ref]
     if not s or #s.x ~= old.count or not same(s.x[1], s.y[1], old) or not same(s.x[#s.x], s.y[#s.y], old.last) then return nil end
-  end
-  for ref, old in pairs(g.texts) do
-    local t = texts[ref]
-    if not t or t.text ~= old.text or not same(t.x, t.y, old) then return nil end
   end
   return dx, dy
 end
@@ -143,7 +138,6 @@ local function putOnPage(lines, formula, turn, tilt)
     x, y = last.x + dx, last.y + dy
     local old = {}
     for ref in pairs(last.strokes) do old[#old + 1] = ref end
-    for ref in pairs(last.texts) do old[#old + 1] = ref end
     app.addToSelection(old)
     app.activateAction("delete")
   else
@@ -161,13 +155,11 @@ local function putOnPage(lines, formula, turn, tilt)
   for _, s in ipairs(g.strokes) do
     for i = 1, #s.x do s.x[i], s.y[i] = s.x[i] + x, s.y[i] + y end
   end
-  for _, t in ipairs(g.texts) do t.x, t.y = t.x + x, t.y + y end
-  local now = {turn = turn, tilt = tilt, x = x, y = y, strokes = {}, texts = {}}
+  local now = {turn = turn, tilt = tilt, x = x, y = y, strokes = {}}
   for i, ref in ipairs(app.addStrokes({strokes = g.strokes, allowUndoRedoAction = "grouped"})) do
     local s = g.strokes[i]
     now.strokes[ref] = {x = s.x[1], y = s.y[1], count = #s.x, last = {x = s.x[#s.x], y = s.y[#s.y]}}
   end
-  for i, ref in ipairs(app.addTexts({texts = g.texts, allowUndoRedoAction = "grouped"})) do now.texts[ref] = g.texts[i] end
   drawn[id] = now
   selectAgain(refs)
   app.refreshPage()
