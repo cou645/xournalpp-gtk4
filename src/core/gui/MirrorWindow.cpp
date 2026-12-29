@@ -2,8 +2,13 @@
 
 #include <algorithm>     // for min, max, find
 #include <cmath>         // for floor, ceil, round
+#include <cstdint>       // for uint32_t
+#include <cstdio>        // for fdopen, fwrite, fclose
 #include <iterator>      // for distance, size
 #include <shared_mutex>  // for shared_lock
+
+#include <fcntl.h>        // for O_CREAT
+#include <glib/gstdio.h>  // for g_open, g_rename, g_remove
 
 #include "control/Control.h"                       // for Control
 #include "control/settings/Settings.h"             // for Settings
@@ -27,9 +32,22 @@ constexpr int DEFAULT_WINDOW_SIZE = 800;
 /// Distinguishable with any kind of color vision (Okabe-Ito palette)
 constexpr Color COLORS[] = {Color(0xffd55e00U), Color(0xff0072b2U), Color(0xff009e73U), Color(0xffcc79a7U)};
 
-MirrorWindow::MirrorWindow(XournalView* view, Mirrors* owner, int number): view(view), owner(owner), number(number) {}
+/// Kameleon Presenter shows the picture on a stage of about this size
+constexpr int PRESENTER_WIDTH = 1920;
+constexpr int PRESENTER_HEIGHT = 1080;
+constexpr guint PRESENTER_INTERVAL_MS = 40;
+
+/// Read by XournalMirrorBox in Kameleon Presenter (kp_media.py). In memory, and private to the user, on Linux.
+/// shortcut: a single file, so one Xournal++ at a time. Put the pid in its name if several are to be on stage.
+static std::string presenterFile() { return std::string(g_get_user_runtime_dir()) + "/xournalpp-mirror.raw"; }
+
+MirrorWindow::MirrorWindow(XournalView* view, Mirrors* owner, int number, bool inPresenter):
+        view(view), owner(owner), number(number), inPresenter(inPresenter) {}
 
 MirrorWindow::~MirrorWindow() {
+    if (this->inPresenter) {
+        g_remove(presenterFile().c_str());
+    }
     if (this->window) {
         g_signal_handlers_disconnect_by_data(this->window, this);
         gtk_window_destroy(GTK_WINDOW(this->window));
@@ -43,6 +61,8 @@ Color MirrorWindow::getColor() const { return COLORS[as_unsigned(this->number - 
 bool MirrorWindow::isFrozen() const { return static_cast<bool>(this->frozen); }
 
 bool MirrorWindow::isFollowing() const { return this->follow; }
+
+bool MirrorWindow::isInPresenter() const { return this->inPresenter; }
 
 const GdkMonitor* MirrorWindow::getMonitor() const { return this->monitor; }
 
@@ -93,7 +113,7 @@ void MirrorWindow::shareShortcuts(GtkWindow* window, XournalView* view) {
 
 void MirrorWindow::open(double width, double height) {
     this->owner->changed();
-    if (this->window) {
+    if (this->window || this->inPresenter) {
         queueDraw();
         return;
     }
@@ -170,7 +190,11 @@ void MirrorWindow::open(double width, double height) {
     present();
 }
 
-void MirrorWindow::present() { gtk_window_present(GTK_WINDOW(this->window)); }
+void MirrorWindow::present() {
+    if (this->window) {
+        gtk_window_present(GTK_WINDOW(this->window));
+    }
+}
 
 void MirrorWindow::enterFullscreen(GdkMonitor* target) {
     this->fullscreen = true;
@@ -198,6 +222,9 @@ void MirrorWindow::leaveFullscreen() {
 }
 
 void MirrorWindow::toggleFullscreen() {
+    if (!this->window) {
+        return;
+    }
     if (this->fullscreen) {
         leaveFullscreen();
     } else {
@@ -238,19 +265,66 @@ void MirrorWindow::toggleFreeze() {
     if (this->frozen) {
         this->frozen.reset();
     } else {
-        const int dpiScaling = gtk_widget_get_scale_factor(this->area);
-        const int width = gtk_widget_get_allocated_width(this->area);
-        const int height = gtk_widget_get_allocated_height(this->area);
-        xoj::util::CairoSurfaceSPtr surface(
-                cairo_image_surface_create(CAIRO_FORMAT_RGB24, width * dpiScaling, height * dpiScaling),
-                xoj::util::adopt);
-        cairo_surface_set_device_scale(surface.get(), dpiScaling, dpiScaling);
-        xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
-        drawLive(cr.get(), width, height);
-        this->frozen = std::move(surface);
+        this->frozen = takePicture();
     }
-    gtk_widget_queue_draw(this->area);
+    if (this->window) {
+        gtk_widget_queue_draw(this->area);
+    } else {
+        queueDraw();
+    }
     this->owner->changed();
+}
+
+xoj::util::CairoSurfaceSPtr MirrorWindow::takePicture() {
+    int dpiScaling = 1;
+    int width = PRESENTER_WIDTH;
+    int height = PRESENTER_HEIGHT;
+    if (this->window) {
+        dpiScaling = gtk_widget_get_scale_factor(this->area);
+        width = gtk_widget_get_allocated_width(this->area);
+        height = gtk_widget_get_allocated_height(this->area);
+    } else {
+        // Only the area itself: the stage shows through around it
+        const Range shown = this->follow ? Range(this->view->getLayout()->getVisibleRect()) : this->region;
+        if (shown.getWidth() > 0 && shown.getHeight() > 0) {
+            const double scale = std::min(width / shown.getWidth(), height / shown.getHeight());
+            width = std::max(1, round_cast<int>(shown.getWidth() * scale));
+            height = std::max(1, round_cast<int>(shown.getHeight() * scale));
+        }
+    }
+    xoj::util::CairoSurfaceSPtr surface(
+            cairo_image_surface_create(CAIRO_FORMAT_RGB24, width * dpiScaling, height * dpiScaling), xoj::util::adopt);
+    cairo_surface_set_device_scale(surface.get(), dpiScaling, dpiScaling);
+    xoj::util::CairoSPtr cr(cairo_create(surface.get()), xoj::util::adopt);
+    drawLive(cr.get(), width, height);
+    return surface;
+}
+
+void MirrorWindow::sendToPresenter() {
+    auto surface = takePicture();
+    cairo_surface_flush(surface.get());
+    const auto stride = static_cast<uint32_t>(cairo_image_surface_get_stride(surface.get()));
+    const auto height = static_cast<uint32_t>(cairo_image_surface_get_height(surface.get()));
+    const uint32_t header[] = {0x314d5058U,  // "XPM1"
+                               static_cast<uint32_t>(cairo_image_surface_get_width(surface.get())), height, stride};
+
+    // Written aside then renamed: the reader never sees half a picture
+    const std::string file = presenterFile();
+    const std::string part = file + ".part";
+    // "::" as g_open may be a macro for open(), which is also a method here
+    const int fd = ::g_open(part.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    FILE* out = fd < 0 ? nullptr : fdopen(fd, "wb");
+    if (!out) {
+        g_warning("Mirror: cannot write to %s", part.c_str());
+        return;
+    }
+    const size_t size = static_cast<size_t>(stride) * height;
+    const bool written = std::fwrite(header, sizeof(header), 1, out) == 1 &&
+                         std::fwrite(cairo_image_surface_get_data(surface.get()), 1, size, out) == size;
+    if (std::fclose(out) != 0 || !written || g_rename(part.c_str(), file.c_str()) != 0) {
+        g_warning("Mirror: cannot write to %s", file.c_str());
+        g_remove(part.c_str());
+    }
 }
 
 /* Rendering */
@@ -279,6 +353,18 @@ void MirrorWindow::invalidate(const PageRef& p) {
 }
 
 void MirrorWindow::queueDraw() {
+    if (this->inPresenter && !this->frozen && !this->sendTimer) {
+        this->sendTimer = g_timeout_add(
+                PRESENTER_INTERVAL_MS, +[](gpointer d) -> gboolean {
+                    auto* self = static_cast<MirrorWindow*>(d);
+                    self->sendTimer.consume();
+                    if (!self->frozen) {
+                        self->sendToPresenter();
+                    }
+                    return G_SOURCE_REMOVE;
+                },
+                this);
+    }
     if (this->window && !this->frozen) {
         gtk_widget_queue_draw(this->area);
     }
@@ -412,7 +498,7 @@ void MirrorWindow::drawArea(cairo_t* cr, int width, int height) {
 
 void MirrorWindow::updateBuffer(double scale) {
     // shortcut: renders on the UI thread, move to a scheduler job if dense pages make the pen lag.
-    const int dpiScaling = gtk_widget_get_scale_factor(this->area);
+    const int dpiScaling = this->area ? gtk_widget_get_scale_factor(this->area) : 1;
     Document* doc = this->view->getDocument();
     std::shared_lock<Document> lock(*doc);
 

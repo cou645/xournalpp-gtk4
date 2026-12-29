@@ -44,10 +44,17 @@ void Mirrors::execute(Command command) {
         case PICK:
             this->picking = true;
             this->pickForNewMirror = false;
+            this->pickForPresenter = false;
             break;
         case ADD:
             this->picking = true;
             this->pickForNewMirror = true;
+            this->pickForPresenter = false;
+            break;
+        case PRESENTER:
+            this->picking = true;
+            this->pickForNewMirror = false;
+            this->pickForPresenter = true;
             break;
         case NEXT:
             if (mirror) {
@@ -94,10 +101,10 @@ MirrorWindow* Mirrors::find(int number) const {
     return it == this->mirrors.end() ? nullptr : it->get();
 }
 
-MirrorWindow* Mirrors::add() {
+MirrorWindow* Mirrors::add(bool inPresenter) {
     for (int number = 1; number <= MAX_MIRRORS; number++) {
         if (!find(number)) {
-            this->mirrors.emplace_back(std::make_unique<MirrorWindow>(this->view, this, number));
+            this->mirrors.emplace_back(std::make_unique<MirrorWindow>(this->view, this, number, inPresenter));
             return front();
         }
     }
@@ -222,6 +229,17 @@ bool Mirrors::pickEnd(const void* source) {
     const PageRef page = std::exchange(this->pickPage, nullptr);
 
     const bool tapped = !picked.isValid() || picked.getWidth() < MIN_AREA_SIZE || picked.getHeight() < MIN_AREA_SIZE;
+    if (this->pickForPresenter) {
+        if (tapped) {
+            picked = Range(0, 0, page->getWidth(), page->getHeight());
+        }
+        auto it = std::find_if(this->mirrors.begin(), this->mirrors.end(), [](auto& m) { return m->isInPresenter(); });
+        if (auto* mirror = it == this->mirrors.end() ? add(true) : it->get(); mirror) {
+            mirror->showArea(page, picked);
+        }
+        return true;
+    }
+
     MirrorWindow* previous = front();
     if (tapped && !(this->pickForNewMirror && previous)) {
         return true;
@@ -370,8 +388,10 @@ void Mirrors::fillList() {
         gtk_widget_set_halign(name, GTK_ALIGN_START);
         attach(name);
 
+        // Keeps its place in the grid, but there is no window to move
         GtkWidget* place = gtk_combo_box_text_new();
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(place), _("Window"));
+        gtk_widget_set_sensitive(place, !m->isInPresenter());
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(place), m->isInPresenter() ? "Kameleon Presenter" : _("Window"));
         int active = m->getMonitor() ? -1 : 0;
         for (size_t i = 0; i < monitors.size(); i++) {
             const char* model = MirrorWindow::getMonitorName(monitors[i]);

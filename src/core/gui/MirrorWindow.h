@@ -21,6 +21,7 @@
 #include "util/Color.h"                   // for Color
 #include "util/Range.h"                   // for Range
 #include "util/raii/CairoWrappers.h"      // for CairoSurfaceSPtr
+#include "util/raii/GSourceURef.h"        // for GSourceURef
 #include "view/Mask.h"                    // for Mask
 
 class Mirrors;
@@ -34,7 +35,8 @@ class XournalView;
  */
 class MirrorWindow {
 public:
-    MirrorWindow(XournalView* view, Mirrors* owner, int number);
+    /// @param inPresenter show the mirror on the stage of Kameleon Presenter instead of in a window
+    MirrorWindow(XournalView* view, Mirrors* owner, int number, bool inPresenter);
     ~MirrorWindow();
     MirrorWindow(const MirrorWindow&) = delete;
     MirrorWindow& operator=(const MirrorWindow&) = delete;
@@ -59,6 +61,7 @@ public:
     std::string getDescription() const;
     bool isFrozen() const;
     bool isFollowing() const;
+    bool isInPresenter() const;
     /// @return the monitor on which the mirror is fullscreen, or nullptr. Only to be compared: it may be unplugged.
     const GdkMonitor* getMonitor() const;
 
@@ -86,6 +89,10 @@ private:
     /// Opens the window if need be. The given size is only used for its proportions.
     void open(double width, double height);
     void draw(cairo_t* cr, int width, int height);
+    /// @return what the mirror currently shows
+    xoj::util::CairoSurfaceSPtr takePicture();
+    /// Hand the current picture over to Kameleon Presenter
+    void sendToPresenter();
     void drawLive(cairo_t* cr, int width, int height);
     void drawArea(cairo_t* cr, int width, int height);
     void drawMainView(cairo_t* cr, int width, int height);
@@ -100,6 +107,8 @@ private:
     XournalView* view;
     Mirrors* owner;
     int number;  ///< From 1
+    const bool inPresenter;
+    xoj::util::GSourceURef sendTimer;
 
     GtkWidget* window = nullptr;
     GtkWidget* area = nullptr;

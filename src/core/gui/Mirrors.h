@@ -45,7 +45,8 @@ public:
         FREEZE,      ///< Keep showing the current picture / go live
         FULLSCREEN,  ///< Toggle fullscreen, on another monitor than the main window's if there is one
         CLOSE,
-        LIST  ///< Show the list of mirrors
+        LIST,      ///< Show the list of mirrors
+        PRESENTER  ///< The next drag selects the area to show in Kameleon Presenter. A simple tap selects the page.
     };
     void execute(Command command);
 
@@ -81,7 +82,7 @@ private:
     MirrorWindow* front() const;
     MirrorWindow* find(int number) const;
     /// @return nullptr if there are too many mirrors already
-    MirrorWindow* add();
+    MirrorWindow* add(bool inPresenter = false);
     void toFront(MirrorWindow* mirror);
     void moveLayer(MirrorWindow* mirror, bool up);
 
@@ -98,6 +99,7 @@ private:
     // Picking
     bool picking = false;
     bool pickForNewMirror = false;
+    bool pickForPresenter = false;
     const void* pickSource = nullptr;
     PageRef pickPage;
     std::unique_ptr<ImageSizeSelection> pickSelection;

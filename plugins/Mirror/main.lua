@@ -8,6 +8,7 @@ local actions = {
   {menu = "Mirror: full screen (second display if any) / window", action = "fullscreen", accelerator = "<Shift><Alt>u"},
   {menu = "Mirror: close", action = "close", accelerator = "<Shift><Alt>q"},
   {menu = "Mirror: list of mirrors", action = "list", accelerator = "<Shift><Alt>l"},
+  {menu = "Mirror: show in Kameleon Presenter (drag, or tap for the whole page)", action = "presenter", accelerator = "<Shift><Alt>r"},
 }
 
 function initUi()

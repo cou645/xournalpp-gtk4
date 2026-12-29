@@ -3841,6 +3841,8 @@ static int applib_addTimerCallback(lua_State* L) {
  *   "fullscreen": toggle fullscreen
  *   "close": close the mirror
  *   "list": show the list of mirrors
+ *   "presenter": the next drag on the canvas selects the area to show in Kameleon Presenter, without any window (a
+ *                simple tap selects the whole page)
  *
  * Example: app.mirror("pick")
  **/
@@ -3849,7 +3851,7 @@ static int applib_mirror(lua_State* L) {
 
     // Same order as Mirrors::Command
     static const char* const actions[] = {"pick",   "add",        "next",  "follow",
-                                          "freeze", "fullscreen", "close", "list", nullptr};
+                                          "freeze", "fullscreen", "close", "list", "presenter", nullptr};
     auto command = static_cast<Mirrors::Command>(luaL_checkoption(L, 1, nullptr, actions));
     plugin->getControl()->getWindow()->getXournal()->getMirrors()->execute(command);
     return 0;
