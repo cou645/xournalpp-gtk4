@@ -23,12 +23,14 @@
 #include "Control.h"       // for Control
 #include "CrashHandler.h"  // for addEmergencyDocument
 #include "NavigationHistory.h"  // for NavigationHistory
+#include "ToolHandler.h"        // for ToolHandler
 
 struct DocumentTabs::Parked {
     DocumentHandler noListeners;
     Document doc{&noListeners};
     UndoRedoHandler::State undo;  // After doc: refers to its layers
     std::unique_ptr<NavigationHistory> navHistory;
+    ToolHandler::State tools;
 };
 
 struct DocumentTabs::Tab {
@@ -88,6 +90,7 @@ void DocumentTabs::park() {
     // Nothing changes while it is parked, so that one autosave now covers it
     const bool autosave = requestAutosave() && control->getSettings()->isAutosaveEnabled();
     parked->undo = undo->takeState();
+    parked->tools = control->getToolHandler()->getState();
     parked->navHistory = std::exchange(control->navHistory, std::make_unique<NavigationHistory>(control));
     {
         std::lock_guard lock(mutex);
@@ -122,6 +125,7 @@ void DocumentTabs::unpark(size_t index) {
         exchanging = false;
     }
     control->getWindow()->getXournal()->resume();
+    control->getToolHandler()->setState(parked->tools);
     control->documentShown();
 }
 

@@ -23,9 +23,8 @@ public:
     ToolBase();
     virtual ~ToolBase();
 
-private:
-    void operator=(const ToolBase& t);
-    ToolBase(const ToolBase& t);
+    ToolBase(const ToolBase& t) = default;
+    ToolBase& operator=(const ToolBase& t) = default;
 
 public:
     /**

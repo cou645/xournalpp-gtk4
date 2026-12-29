@@ -227,6 +227,24 @@ void ToolHandler::removeToolChangedListener(const void* owner) {
     std::erase_if(toolChangeListeners, [owner](const auto& listener) { return listener.first == owner; });
 }
 
+auto ToolHandler::getState() const -> State {
+    State state{{}, this->toolbarSelectedTool->type};
+    state.tools.reserve(this->tools.size());
+    for (const auto& tool: this->tools) {
+        state.tools.push_back(*tool);
+    }
+    return state;
+}
+
+void ToolHandler::setState(const State& state) {
+    for (size_t i = 0; i < state.tools.size(); i++) {
+        static_cast<ToolBase&>(*this->tools[i]) = state.tools[i];
+    }
+    selectTool(state.selected);
+    eraserTypeChanged();
+    fireToolChanged();
+}
+
 auto ToolHandler::getTool(ToolType type) const -> Tool& { return *(this->tools[type - TOOL_PEN]); }
 
 auto ToolHandler::getActiveTool() const -> Tool* {return this->activeTool; }

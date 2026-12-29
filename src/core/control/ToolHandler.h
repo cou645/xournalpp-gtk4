@@ -328,6 +328,14 @@ public:
      */
     bool isDrawingTool() const;
 
+    /// The tool selected in the toolbar, and the color, size, style... of every tool
+    struct State {
+        std::vector<ToolBase> tools;
+        ToolType selected;
+    };
+    State getState() const;
+    void setState(const State& state);
+
     void saveSettings() const;
     void loadSettings();
 
