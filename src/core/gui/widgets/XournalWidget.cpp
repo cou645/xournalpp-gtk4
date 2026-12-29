@@ -428,6 +428,8 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
+    // Strokes are only shown while they are drawn if their page is known to be visible: do not wait for a scroll event
+    xournal->layout->updateVisibility(false);
     xournal->view->getMirrors()->canvasDrawn();
 
     graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(widget)),

@@ -101,7 +101,8 @@ public:
      * the percentage of the visible area of the XojPageView relative
      * to its total area.
      */
-    void updateVisibility();
+    /// @param selectPage Whether the most visible page becomes the current one
+    void updateVisibility(bool selectPage = true);
 
     /**
      * Return the pageview containing coordinates (in pixel coordinates)

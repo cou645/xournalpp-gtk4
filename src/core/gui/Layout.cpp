@@ -250,7 +250,7 @@ void Layout::forEachEntriesIntersectingRange(
     }
 }
 
-void Layout::updateVisibility() {
+void Layout::updateVisibility(bool selectPage) {
     auto visibleRg = Range(getVisibleRect());
     xoj::util::Point<int> center(round_cast<int>(.5 * (visibleRg.minX + visibleRg.maxX)),
                                  round_cast<int>(.5 * (visibleRg.minY + visibleRg.maxY)));
@@ -290,7 +290,7 @@ void Layout::updateVisibility() {
         }
     }
     this->previouslyVisiblePages = std::move(visiblePages);
-    if (mostPageNr) {
+    if (selectPage && mostPageNr) {
         this->view->getControl()->firePageSelected(*mostPageNr);
     }
 }
