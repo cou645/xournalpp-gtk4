@@ -1,10 +1,7 @@
--- The window in which a surface is turned by dragging. Needs LuaGObject, see README.md
-local folder = package.searchpath("window", package.path):match("^(.*)window%.lua$") .. "LuaGObject-0.10.5/"
-package.path = folder .. "share/lua/5.4/?.lua;" .. folder .. "share/lua/5.4/?/init.lua;" .. package.path
-package.cpath = folder .. "lib/lua/5.4/?.so;" .. package.cpath
-local Gtk = require("LuaGObject").require("Gtk", "4.0")
-local Gdk = require("LuaGObject").require("Gdk", "4.0")
-local Gio = require("LuaGObject").require("Gio", "2.0")
+-- The window in which a surface is turned by dragging. Needs lgi. Not LuaGObject: it uses a newer GIRepository library,
+-- and Xournal++ crashes if another plugin has loaded lgi, as both cannot be used in one program.
+local lgi = require("lgi")
+local Gtk, Gdk, Gio = lgi.require("Gtk", "4.0"), lgi.require("Gdk", "4.0"), lgi.require("Gio", "2.0")
 
 local open  -- the window which is shown now
 local window = {}

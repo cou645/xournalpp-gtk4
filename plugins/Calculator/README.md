@@ -2,11 +2,9 @@
 
 `Shift+Alt+C` works out selected sums, `Shift+Alt+G` draws a graph of the selected formula.
 
-A surface (`z = ...`) opens in a window to turn it by dragging. That needs
-[LuaGObject](https://github.com/vtrlx/LuaGObject) 0.10.5 (MIT licence) for Lua 5.4 in this folder, which is not part
-of the repository:
-
-    make LUA_VERSION=5.4 LUA_CFLAGS=-I/usr/include/lua5.4 PREFIX=.../plugins/Calculator/LuaGObject-0.10.5 install
+A surface (`z = ...`) opens in a window to turn it by dragging. That needs [lgi](https://github.com/lgi-devel/lgi) for
+Lua 5.4. LuaGObject can't be used instead: it needs a newer GIRepository library, and Xournal++ crashes when another
+plugin has loaded lgi, because both libraries register the same type.
 
 Without it, every press of the shortcut draws the surface turned by another 20 degrees.
 
