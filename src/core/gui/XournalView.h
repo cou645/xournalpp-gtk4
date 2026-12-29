@@ -40,6 +40,7 @@ class RepaintHandler;
 class ScrollHandling;
 class TextEditor;
 class HandRecognition;
+class Mirrors;
 class Layout;
 namespace xoj::util {
 template <class T>
@@ -113,6 +114,8 @@ public:
     GtkWidget* getWidget() const;
     XournalppCursor* getCursor() const;
     Layout* getLayout() const;
+    /// The windows mirroring an area of a page. Never null.
+    Mirrors* getMirrors() const;
 
 
     /// Return the rectangle (if any) which is visible on screen in page cooordinates
@@ -176,6 +179,9 @@ private:
     ScrollHandling* scrollHandling = nullptr;
 
     GtkWidget* widget = nullptr;
+
+    /// Declared before viewPages, so it outlives them
+    std::unique_ptr<Mirrors> mirrors;
 
     std::vector<std::unique_ptr<XojPageView>> viewPages;
 

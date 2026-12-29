@@ -20,6 +20,7 @@
 #include "control/tools/EditSelection.h"        // for EditSelection
 #include "control/zoom/ZoomControl.h"           // for ZoomControl
 #include "gui/Layout.h"                         // for Layout
+#include "gui/Mirrors.h"                   // for Mirrors
 #include "gui/PageView.h"                       // for XojPageView
 #include "gui/XournalView.h"                    // for XournalView
 #include "gui/XournalppCursor.h"                // for XournalppCursor
@@ -82,6 +83,13 @@ void PenInputHandler::handleScrollEvent(InputEvent const& event) {
 
 auto PenInputHandler::actionStart(InputEvent const& event) -> bool {
     this->inputContext->focusWidget();
+
+    if (auto* mirror = this->inputContext->getView()->getMirrors(); mirror->isPicking()) {
+        // The devices able to select the area are the ones able to draw, as per the user's settings
+        mirror->pickStart(this, event.relative);
+        this->inputRunning = true;
+        return true;
+    }
 
     this->lastActionStartTimeStamp = event.timestamp;
     this->sequenceStartPosition = event.absolute;
@@ -263,6 +271,10 @@ bool PenInputHandler::isCurrentTapSelection(InputEvent const& event) const {
 }
 
 auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
+    if (this->inputContext->getView()->getMirrors()->pickMotion(this, event.relative)) {
+        return true;
+    }
+
     /*
      * Workaround for misbehaving devices where Enter events are not published every time
      * This is required to disable outside scrolling again
@@ -401,6 +413,11 @@ auto PenInputHandler::actionMotion(InputEvent const& event) -> bool {
 }
 
 auto PenInputHandler::actionEnd(InputEvent const& event) -> bool {
+    if (this->inputContext->getView()->getMirrors()->pickEnd(this)) {
+        this->inputRunning = false;
+        return true;
+    }
+
     GtkXournal* xournal = inputContext->getXournal();
     XournalppCursor* cursor = xournal->view->getCursor();
     ToolHandler* toolHandler = inputContext->getToolHandler();
@@ -505,7 +522,7 @@ void PenInputHandler::actionPerform(InputEvent const& event) {
 }
 
 void PenInputHandler::actionLeaveWindow(InputEvent const& event) {
-    if (!this->penInWidget) {
+    if (!this->penInWidget || this->inputContext->getView()->getMirrors()->isPicking()) {
         return;
     }
 
@@ -574,6 +591,10 @@ void PenInputHandler::actionLeaveWindow(InputEvent const& event) {
 
 void PenInputHandler::actionEnterWindow(InputEvent const& event) {
     this->penInWidget = true;
+
+    if (this->inputContext->getView()->getMirrors()->isPicking()) {
+        return;
+    }
 
     if (!this->inputContext->getSettings()->getInputSystemDrawOutsideWindowEnabled()) {
         // Restart input sequence if the tool is pressed and not a single-page tool

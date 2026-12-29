@@ -21,6 +21,7 @@
 #include "control/tools/CursorSelectionType.h"   // for CURSOR_SELECTION_NONE
 #include "control/tools/EditSelection.h"         // for EditSelection
 #include "control/zoom/ZoomControl.h"            // for ZoomControl
+#include "gui/Mirrors.h"  // for Mirrors
 #include "gui/MainWindow.h"                      // for MainWindow
 #include "gui/PdfFloatingToolbox.h"              // for PdfFloatingToolbox
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
@@ -67,7 +68,7 @@ std::pair<size_t, size_t> XournalView::preloadPageBounds(size_t page, size_t max
 }
 
 XournalView::XournalView(GtkWidget* parent, Control* control, ScrollHandling* scrollHandling):
-        scrollHandling(scrollHandling), control(control) {
+        scrollHandling(scrollHandling), mirrors(std::make_unique<Mirrors>(this)), control(control) {
     Document* doc = control->getDocument();
     doc->lock_shared();
     if (doc->getPdfPageCount() != 0) {
@@ -461,6 +462,8 @@ void XournalView::pageSelected(size_t page) {
 
 auto XournalView::getControl() const -> Control* { return control; }
 
+auto XournalView::getMirrors() const -> Mirrors* { return mirrors.get(); }
+
 void XournalView::scrollTo(size_t pageNo, XojPdfRectangle rect) {
     double zoom = getZoom();
     if (pageNo >= this->viewPages.size()) {
@@ -524,6 +527,7 @@ void XournalView::endSplineAllPages() const {
 
 void XournalView::layerChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
+        this->mirrors->invalidate(this->viewPages[page]->getPage());
         this->viewPages[page]->rerenderPage();
     }
 }
@@ -613,17 +617,20 @@ void XournalView::zoomChanged() {
 void XournalView::pageSizeChanged(size_t page) {
     layoutPages();
     if (page != npos && page < this->viewPages.size()) {
+        this->mirrors->invalidate(this->viewPages[page]->getPage());
         this->viewPages[page]->rerenderPage(/* sizeChanged */ true);
     }
 }
 
 void XournalView::pageChanged(size_t page) {
     if (page != npos && page < this->viewPages.size()) {
+        this->mirrors->invalidate(this->viewPages[page]->getPage());
         this->viewPages[page]->rerenderPage();
     }
 }
 
 void XournalView::pageDeleted(size_t page) {
+    this->mirrors->changed();  // Page numbers
     const size_t currentPageNo = control->getCurrentPageNo();
 
     viewPages.erase(begin(viewPages) + static_cast<long>(page));
@@ -650,6 +657,7 @@ auto XournalView::getTextEditor() const -> TextEditor* {
 auto XournalView::getCache() const -> PdfCache* { return this->cache.get(); }
 
 void XournalView::pageInserted(size_t page) {
+    this->mirrors->changed();  // Page numbers
     Document* doc = control->getDocument();
     doc->lock_shared();
     auto pageView = std::make_unique<XojPageView>(this, doc->getPage(page));
@@ -741,6 +749,8 @@ void XournalView::setSelection(EditSelection* selection) {
 }
 
 void XournalView::repaintSelection(bool evenWithoutSelection) {
+    this->mirrors->queueDraw();
+
     if (evenWithoutSelection) {
         gtk_widget_queue_draw(this->widget);
         return;
@@ -787,6 +797,7 @@ auto XournalView::isPageVisible(size_t page, int* visibleHeight) const -> bool {
 }
 
 void XournalView::documentChanged(DocumentChangeType type) {
+    this->mirrors->changed();  // Page numbers
     if (type != DOCUMENT_CHANGE_CLEARED && type != DOCUMENT_CHANGE_COMPLETE) {
         return;
     }

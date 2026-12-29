@@ -11,6 +11,7 @@
 #include "control/Control.h"                // for Control
 #include "control/settings/Settings.h"      // for Settings
 #include "control/tools/EditSelection.h"    // for EditSelection
+#include "gui/Mirrors.h"  // for Mirrors
 #include "gui/Layout.h"                     // for Layout
 #include "gui/LegacyRedrawable.h"           // for Redrawable
 #include "gui/PageView.h"                   // for XojPageView
@@ -307,6 +308,8 @@ void gtk_xournal_repaint_area(GtkWidget* widget, int x1, int y1, int x2, int y2)
     g_return_if_fail(widget != nullptr);
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
+    GTK_XOURNAL(widget)->view->getMirrors()->queueDraw();
+
 #if GTK_MAJOR_VERSION == 3
     Range rg(x1, y1, x2, y2);
     if (!rg.isValid()) {
@@ -360,6 +363,7 @@ static auto gtk_xournal_draw(GtkWidget* widget, cairo_t* cr) -> gboolean {
 #endif
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
+    xournal->view->getMirrors()->canvasDrawn();
 
     cairo_translate(cr, -gtk_adjustment_get_value(xournal->hadjustment),
                     -gtk_adjustment_get_value(xournal->vadjustment));
@@ -421,6 +425,7 @@ static void gtk_xournal_snapshot(GtkWidget* widget, GtkSnapshot* snapshot) {
     g_return_if_fail(GTK_IS_XOURNAL(widget));
 
     GtkXournal* xournal = GTK_XOURNAL(widget);
+    xournal->view->getMirrors()->canvasDrawn();
 
     graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, static_cast<float>(gtk_widget_get_width(widget)),
                                                 static_cast<float>(gtk_widget_get_height(widget)));

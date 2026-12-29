@@ -185,6 +185,11 @@ public:  // event handler
      */
     bool paintPage(cairo_t* cr, GdkRectangle* rect);
 
+    /// Draw the page as displayed, without what the tools currently show. `cr` is in page coordinates.
+    void paintBuffer(cairo_t* cr);
+    /// Draw what the tools currently show (e.g. the stroke being drawn). `cr` is in page coordinates.
+    void drawOverlaysForMirror(cairo_t* cr) const;
+
     void deleteLaserPointerHandler();
 
     void setGridCoordinates(xoj::util::Point<int> pos);

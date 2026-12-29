@@ -46,6 +46,7 @@
 #include "control/tools/TextEditor.h"               // for TextEditor, TextE...
 #include "control/tools/VerticalToolHandler.h"      // for VerticalToolHandler
 #include "gui/FloatingToolbox.h"                    // for FloatingToolbox
+#include "gui/Mirrors.h"  // for Mirrors
 #include "gui/MainWindow.h"                         // for MainWindow
 #include "gui/PdfFloatingToolbox.h"                 // for PdfFloatingToolbox
 #include "gui/SearchBar.h"                          // for SearchBar
@@ -901,6 +902,8 @@ auto XojPageView::toWidgetCoordinates(const xoj::util::Rectangle<double>& r) con
 }
 
 void XojPageView::rerenderRect(double x, double y, double width, double height) {
+    xournal->getMirrors()->invalidate(page, Range(x, y, x + width, y + height));
+
     if (this->rerenderComplete) {
         return;
     }
@@ -1094,21 +1097,7 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     xoj::util::CairoSaveGuard saveGuard(cr);
     cairo_scale(cr, zoom, zoom);
 
-    {
-        std::lock_guard lock(this->drawingMutex);  // Lock the mutex first
-        xoj::util::CairoSaveGuard saveGuard(cr);   // see comment at the end of the scope
-        if (!this->hasBuffer()) {
-            drawLoadingPage(cr);
-            return true;
-        }
-
-        if (this->buffer.getZoom() != zoom) {
-            rerenderPage();
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_FAST);
-        }
-        this->buffer.paintTo(cr);
-    }  // Restore the state of cr and then release the mutex
-       // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
+    paintBuffer(cr);
 
     /**
      * All the overlay painters below follow the assumption:
@@ -1119,8 +1108,37 @@ auto XojPageView::paintPage(cairo_t* cr, GdkRectangle* rect) -> bool {
     for (const auto& v: this->overlayViews) {
         v->draw(cr);
     }
+    xournal->getMirrors()->drawOutlines(cr, page);
 
     return true;
+}
+
+void XojPageView::paintBuffer(cairo_t* cr) {
+    const double zoom = xournal->getZoom();
+    std::lock_guard lock(this->drawingMutex);  // Lock the mutex first
+    xoj::util::CairoSaveGuard saveGuard(cr);   // see comment at the end of the scope
+    if (!this->hasBuffer()) {
+        drawLoadingPage(cr);
+        return;
+    }
+
+    if (this->buffer.getZoom() != zoom) {
+        rerenderPage();
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_FAST);
+    }
+    this->buffer.paintTo(cr);
+    // Restore the state of cr and then release the mutex
+    // restoring the state of cr ensures this->buffer.surface is not longer referenced as the source in cr.
+}
+
+void XojPageView::drawOverlaysForMirror(cairo_t* cr) const {
+    for (const auto& v: this->overlayViews) {
+        // The audience does not need to see the areas being selected
+        if (!dynamic_cast<const xoj::view::SelectorView*>(v.get()) &&
+            !dynamic_cast<const xoj::view::ImageSizeSelectionView*>(v.get())) {
+            v->draw(cr);
+        }
+    }
 }
 
 /**
@@ -1189,7 +1207,10 @@ void XojPageView::rectChanged(Rectangle<double>& rect) { rerenderRect(rect.x, re
 
 void XojPageView::rangeChanged(Range& range) { rerenderRange(range); }
 
-void XojPageView::pageChanged() { rerenderPage(); }
+void XojPageView::pageChanged() {
+    xournal->getMirrors()->invalidate(page);
+    rerenderPage();
+}
 
 void XojPageView::elementChanged(const Element* elem) {
     /*
@@ -1206,6 +1227,8 @@ void XojPageView::elementChanged(const Element* elem) {
                             getVisiblePart().contains(elem->boundingRect());
     if (!noRerender) {
         rerenderElement(elem);
+    } else {
+        xournal->getMirrors()->invalidate(page, Range(elem->boundingRect()));
     }
 }
 

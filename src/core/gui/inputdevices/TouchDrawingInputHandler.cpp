@@ -14,6 +14,7 @@
 #include "control/settings/Settings.h"         // for Settings
 #include "control/settings/SettingsEnums.h"    // for BUTTON_TOUCH, Button
 #include "gui/MainWindow.h"                    // for MainWindow
+#include "gui/Mirrors.h"                  // for Mirrors
 #include "gui/PageView.h"                      // for XojPageView
 #include "gui/XournalView.h"                   // for XournalView
 #include "gui/XournalppCursor.h"               // for XournalppCursor
@@ -98,7 +99,8 @@ auto TouchDrawingInputHandler::handleImpl(InputEvent const& event) -> bool {
     // unless a hand tool, in which case, we return false to
     // let an alternate handler (e.g. TouchInputHandler) decide
     // what to do...
-    if (this->deviceClassPressed && event.type == MOTION_EVENT && toolHandler->getToolType() != TOOL_HAND) {
+    if (this->deviceClassPressed && event.type == MOTION_EVENT &&
+        (toolHandler->getToolType() != TOOL_HAND || this->inputContext->getView()->getMirrors()->isPicking())) {
         GtkXournal* xournal = inputContext->getXournal();
 
         this->inputContext->getView()->getCursor()->setRotationAngle(event.relative.x);

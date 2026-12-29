@@ -12,6 +12,7 @@
 #include "control/Control.h"                            // for Control
 #include "control/DeviceListHelper.h"                   // for InputDevice
 #include "control/settings/Settings.h"                  // for Settings
+#include "gui/Mirrors.h"  // for Mirrors
 #include "gui/XournalView.h"                            // for XournalView
 #include "gui/dialog/DeviceTestingArea.h"               // for DeviceTestingArea
 #include "gui/inputdevices/GeometryToolInputHandler.h"  // for GeometryToolInputHandler
@@ -226,7 +227,7 @@ auto InputContext::handle(GdkEvent* sourceEvent) -> bool {
 
     // separate events to appropriate handlers
     // handle geometry tool
-    if (geometryToolInputHandler && geometryToolInputHandler->handle(event)) {
+    if (geometryToolInputHandler && !this->view->getMirrors()->isPicking() && geometryToolInputHandler->handle(event)) {
         return true;
     }
 

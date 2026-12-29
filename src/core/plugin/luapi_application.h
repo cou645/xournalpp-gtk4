@@ -39,6 +39,7 @@
 #include "enums/Action.enum.h"
 #include "gui/Layout.h"
 #include "gui/MainWindow.h"
+#include "gui/Mirrors.h"
 #include "gui/XournalView.h"
 #include "gui/dialog/FileChooserFiltersHelper.h"
 #include "gui/dialog/XojOpenDlg.h"  // for XojO...
@@ -3827,6 +3828,34 @@ static int applib_addTimerCallback(lua_State* L) {
     return 1;
 }
 
+/**
+ * Controls the mirrors: windows showing a live copy of an area of a page, e.g. on a projector.
+ * If several mirrors are open, the actions apply to the one in front.
+ *
+ * @param action string
+ *   "pick": the next drag on the canvas selects the area to mirror (a simple tap cancels). Opens a mirror if need be.
+ *   "add": the next drag on the canvas opens one more mirror (a simple tap duplicates the current one)
+ *   "next": bring the next mirror to the front
+ *   "follow": show the visible part of the document, following scrolling and zooming / go back to the selected area
+ *   "freeze": keep showing the current picture / go back to live
+ *   "fullscreen": toggle fullscreen
+ *   "close": close the mirror
+ *   "list": show the list of mirrors
+ *
+ * Example: app.mirror("pick")
+ **/
+static int applib_mirror(lua_State* L) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+
+    // Same order as Mirrors::Command
+    static const char* const actions[] = {"pick",   "add",        "next",  "follow",
+                                          "freeze", "fullscreen", "close", "list", nullptr};
+    auto command = static_cast<Mirrors::Command>(luaL_checkoption(L, 1, nullptr, actions));
+    plugin->getControl()->getWindow()->getXournal()->getMirrors()->execute(command);
+    return 0;
+}
+
+
 static const luaL_Reg applib[] = {
         {"openDialog", applib_openDialog},
         {"getActionState", applib_getActionState},
@@ -3881,6 +3910,7 @@ static const luaL_Reg applib[] = {
         {"getFont", applib_getFont},
         {"setFont", applib_setFont},
         {"addTimerCallback", applib_addTimerCallback},
+        {"mirror", applib_mirror},
         // Placeholder
         // {"MSG_BT_OK", nullptr},
         {nullptr, nullptr}};
