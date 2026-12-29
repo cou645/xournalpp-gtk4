@@ -58,6 +58,18 @@ for _, formula in ipairs({"y = 5", "y = x^3", "y = exp(x)", "y = ln(x)", "z = si
     end
   end
 end
+for tilt = 5, 90, 17 do
+  local d, view = graph.build({"z = sin(x)*cos(y)"}, 40, tilt), graph.view({"z = sin(x)*cos(y)"})(40, tilt)
+  assert(#curve(d) > 0 and #view.faces == 400)
+  for _, list in ipairs({d.strokes, view.strokes, view.faces}) do
+    for _, s in ipairs(list) do
+      for i = 1, #s.x do assert(s.x[i] >= 0 and s.x[i] <= d.width and s.y[i] >= 0 and s.y[i] <= d.height) end
+    end
+  end
+  for i = 2, #view.faces do assert(view.faces[i - 1].depth <= view.faces[i].depth) end
+end
+assert(graph.view({"y = x"}) == nil)
+assert(#graph.view({"z = sqrt(9-x^2-y^2)"})(30, 30).faces < 400)  -- nothing outside of the dome
 fails("unknown: foo", "y = foo*x")
 fails("unknown: y", "y = x*y")
 fails("no real answer", "y = sqrt(-1-x^2)")

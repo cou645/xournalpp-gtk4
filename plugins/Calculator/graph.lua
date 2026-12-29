@@ -167,8 +167,8 @@ end
 local CELLS, EVERY = 60, 3  -- surface detail, and which grid lines are drawn
 local PIXELS = 2            -- hidden line check: pixels per point
 
-local function surfaces(formulas, from, to, turn)
-  local size = WIDTH + 2 * MARGIN
+-- Returns the values of each formula on the grid, and the range to show
+local function sampleGrids(formulas, from, to)
   local values, grids = {}, {}
   for g, f in ipairs(formulas) do
     grids[g] = {}
@@ -182,16 +182,61 @@ local function surfaces(formulas, from, to, turn)
   end
   local lo, hi = range(values)
 
-  -- Seen from 30 degrees above, turned around the z axis. Bigger depth is nearer.
+  return grids, lo, hi
+end
+
+local SIZE = WIDTH + 2 * MARGIN
+local SCALE = WIDTH / math.sqrt(2)
+
+-- Seen from tilt degrees above, turned around the z axis. Returns a function for the place and depth, bigger is nearer
+local function projector(turn, tilt)
   local c, s = math.cos(math.rad(turn)), math.sin(math.rad(turn))
-  local up, flat = math.cos(math.rad(30)), math.sin(math.rad(30))
-  local scale = WIDTH / math.sqrt(2)
-  local function project(u, v, w)  -- u, v from 0 to 1 along x and y, w from 0 to 1 along z
+  local up, flat = math.cos(math.rad(tilt)), math.sin(math.rad(tilt))
+  return function(u, v, w)  -- u, v from 0 to 1 along x and y, w from 0 to 1 along z
     u, v, w = u - 0.5, v - 0.5, (w - 0.5) * 0.7
     local right, away = u * c - v * s, u * s + v * c
-    return size / 2 + right * scale, size / 2 - (away * flat + w * up) * scale, (w * flat - away * up) * scale
+    return SIZE / 2 + right * SCALE, SIZE / 2 - (away * flat + w * up) * SCALE, (w * flat - away * up) * SCALE
   end
+end
 
+-- The floor, the upright edge at the left, and what is written beside them
+local function addFrame(d, project, lo, hi, from, to, addLine)
+  local corners, left = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, nil
+  for i, p in ipairs(corners) do
+    local q = corners[i % 4 + 1]
+    addLine({{p[1], p[2], 0}, {q[1], q[2], 0}}, GREY, 0.7)
+    if not left or project(p[1], p[2], 0) < project(left[1], left[2], 0) then left = p end
+  end
+  addLine({{left[1], left[2], 0}, {left[1], left[2], 1}}, GREY, 0.7)
+  local zx, bottom = project(left[1], left[2], 0)
+  local _, top = project(left[1], left[2], 1)
+  local step = niceStep(hi - lo) / 10
+  addText(d, label(lo, step), zx - 3, bottom - FONT, 1)
+  addText(d, label(hi, step), zx - 3, top - FONT * 0.7, 1)
+  addText(d, "z", zx, top - FONT * 1.7, 0.5)
+  step = niceStep(to - from) / 10
+  for axis, name in ipairs({"x", "y"}) do
+    local side = -1  -- the edge of the floor that is nearer to us
+    local function at(t, away)
+      local u, v = t, side < 0 and -away or 1 + away
+      if axis == 2 then u, v = v, u end
+      return project(u, v, 0)
+    end
+    local _, yNear = at(0.5, 0)
+    side = 1
+    local _, yFar = at(0.5, 0)
+    side = yNear > yFar and -1 or 1
+    for t, s in pairs({[0.05] = label(from, step), [0.5] = name, [0.95] = label(to, step)}) do
+      local x, y = at(t, 0.07)
+      addText(d, s, x, y - FONT * 0.7, 0.5)
+    end
+  end
+end
+
+local function surfaces(formulas, from, to, turn, tilt)
+  local grids, lo, hi = sampleGrids(formulas, from, to)
+  local project = projector(turn, tilt)
+  local size, scale = SIZE, SCALE
   local pixels, depth = math.ceil(size * PIXELS), {}
   local function triangle(a, b, e)
     local area = (b[1] - a[1]) * (e[2] - a[2]) - (e[1] - a[1]) * (b[2] - a[2])
@@ -257,37 +302,7 @@ local function surfaces(formulas, from, to, turn)
     flush()
   end
 
-  -- The floor, and the upright edge at the left
-  local corners, left = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, nil
-  for i, p in ipairs(corners) do
-    local q = corners[i % 4 + 1]
-    addVisible({{p[1], p[2], 0}, {q[1], q[2], 0}}, GREY, 0.7)
-    if not left or project(p[1], p[2], 0) < project(left[1], left[2], 0) then left = p end
-  end
-  addVisible({{left[1], left[2], 0}, {left[1], left[2], 1}}, GREY, 0.7)
-  local zx, bottom = project(left[1], left[2], 0)
-  local _, top = project(left[1], left[2], 1)
-  local step = niceStep(hi - lo) / 10
-  addText(d, label(lo, step), zx - 3, bottom - FONT, 1)
-  addText(d, label(hi, step), zx - 3, top - FONT * 0.7, 1)
-  addText(d, "z", zx, top - FONT * 1.7, 0.5)
-  step = niceStep(to - from) / 10
-  for axis, name in ipairs({"x", "y"}) do
-    local side = -1  -- the edge of the floor that is nearer to us
-    local function at(t, away)
-      local u, v = t, side < 0 and -away or 1 + away
-      if axis == 2 then u, v = v, u end
-      return project(u, v, 0)
-    end
-    local _, yNear = at(0.5, 0)
-    side = 1
-    local _, yFar = at(0.5, 0)
-    side = yNear > yFar and -1 or 1
-    for t, s in pairs({[0.05] = label(from, step), [0.5] = name, [0.95] = label(to, step)}) do
-      local x, y = at(t, 0.07)
-      addText(d, s, x, y - FONT * 0.7, 0.5)
-    end
-  end
+  addFrame(d, project, lo, hi, from, to, addVisible)
 
   for g, f in ipairs(formulas) do
     for line = 0, CELLS, EVERY do
@@ -309,9 +324,8 @@ local function surfaces(formulas, from, to, turn)
   return d
 end
 
--- lines: the typed lines. turn: degrees, for surfaces only.
--- Returns {strokes, texts, width, height, surface}, or raises a message
-function graph.build(lines, turn)
+-- Returns the formulas, "y" or "z", and the range, or raises a message
+local function parse(lines)
   local variables, formulas, kind, from, to = {}, {}, nil, nil, nil
   for _, line in ipairs(lines) do
     line = line:match("^%s*%((%s*[yz]%s*=.*)%)%s*$") or line  -- (y = x), brackets around it all
@@ -355,9 +369,58 @@ function graph.build(lines, turn)
     end
     if not found then error(f.expression .. "   (" .. message .. ")", 0) end
   end
-  local d = (kind == "y" and curves or surfaces)(formulas, from, to, turn)
+  return formulas, kind, from, to
+end
+
+-- lines: the typed lines. turn, tilt: degrees, for surfaces only.
+-- Returns {strokes, texts, width, height, surface}, or raises a message
+function graph.build(lines, turn, tilt)
+  local formulas, kind, from, to = parse(lines)
+  local d = (kind == "y" and curves or surfaces)(formulas, from, to, turn, tilt or 30)
   d.surface = kind == "z"
   return d
+end
+
+-- For showing a surface while it is turned. Returns nil for curves, or a function that returns a drawing for
+-- (turn, tilt) with faces = {{x, y, color}, ...}: to be filled and outlined in this order, the nearest last
+function graph.view(lines)
+  local formulas, kind, from, to = parse(lines)
+  if kind == "y" then return nil end
+  local grids, lo, hi = sampleGrids(formulas, from, to)
+  local around = {}  -- the outline of a face, in grid cells
+  for k = 0, EVERY - 1 do
+    around[1 + k], around[1 + EVERY + k] = {k, 0}, {EVERY, k}
+    around[1 + 2 * EVERY + k], around[1 + 3 * EVERY + k] = {EVERY - k, EVERY}, {0, EVERY - k}
+  end
+  return function(turn, tilt)
+    local project, faces, d = projector(turn, tilt), {}, newDrawing(SIZE, SIZE)
+    for g, grid in ipairs(grids) do
+      for i = 0, CELLS - EVERY, EVERY do
+        for j = 0, CELLS - EVERY, EVERY do
+          local face = {x = {}, y = {}, color = COLOURS[(g - 1) % #COLOURS + 1], depth = 0}
+          for _, p in ipairs(around) do
+            local v = grid[(i + p[1]) * (CELLS + 1) + j + p[2]]
+            if v and v >= lo and v <= hi then
+              local x, y, z = project((i + p[1]) / CELLS, (j + p[2]) / CELLS, (v - lo) / (hi - lo))
+              face.x[#face.x + 1], face.y[#face.y + 1], face.depth = x, y, face.depth + z
+            end
+          end
+          if #face.x > 2 then
+            face.depth = face.depth / #face.x
+            faces[#faces + 1] = face
+          end
+        end
+      end
+    end
+    table.sort(faces, function(a, b) return a.depth < b.depth end)
+    d.faces = faces
+    addFrame(d, project, lo, hi, from, to, function(points, colour, width)
+      local ax, ay = project(table.unpack(points[1]))
+      local bx, by = project(table.unpack(points[2]))
+      addStroke(d, {ax, bx}, {ay, by}, colour, width)
+    end)
+    return d
+  end
 end
 
 return graph

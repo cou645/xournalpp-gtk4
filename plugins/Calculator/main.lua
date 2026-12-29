@@ -5,11 +5,15 @@ local GAP = 6  -- between a sum and its answer
 
 function initUi()
   app.registerUi({menu = "Calculate the selected text", callback = "calculate", accelerator = "<Shift><Alt>c"})
-  app.registerUi({menu = "Draw a graph of the selected formula (again: turn a surface)", callback = "drawGraph", accelerator = "<Shift><Alt>g"})
+  app.registerUi({menu = "Draw a graph of the selected formula (a surface can be turned)", callback = "drawGraph", accelerator = "<Shift><Alt>g"})
 end
 
 local function tell(message)
   app.openDialog(message, {"OK"}, "")
+end
+
+local function selectAgain(refs)
+  if #refs > 0 then app.addToSelection(refs) end  -- an empty selection crashes Xournal++
 end
 
 -- Returns the selected texts from top to bottom, their references, and all texts of the layer. Ends the selection.
@@ -75,7 +79,7 @@ function calculate()
     app.activateAction("delete")
   end
   if #answers > 0 then app.addTexts({texts = answers, allowUndoRedoAction = "grouped"}) end
-  if #refs > 0 then app.addToSelection(refs) end
+  selectAgain(refs)
   app.refreshPage()
   if #problems > 0 then tell("Not calculated:\n" .. table.concat(problems, "\n")) end
 end
@@ -103,28 +107,34 @@ local function findGraph(g)
   return dx, dy
 end
 
-function drawGraph()
-  local texts, refs = takeSelectedTexts()
-  if #texts == 0 then
-    return tell("Type a formula with the text tool and press the shortcut again, or select one you typed before. For example\ny = sin(x)/x from -20 to 20\nz = sin(x)*cos(y)")
+-- Finds the formula on the page shown now, which may be another one than when the window was opened
+local function findFormula(formula)
+  local here, refs, box = {}, {}, {left = math.huge, right = 0, bottom = 0}
+  for _, t in ipairs(app.getTexts("layer")) do here[t.ref] = t end
+  for i, old in ipairs(formula) do
+    local t = here[old.ref]
+    if not t or t.text ~= old.text then return {}, {left = 40, right = 40, bottom = 34} end
+    refs[i] = t.ref
+    box.left, box.right, box.bottom = math.min(box.left, t.x), math.max(box.right, t.x + t.width), math.max(box.bottom, t.y + t.height)
   end
-  local lines, left, right, bottom = {}, math.huge, 0, 0
-  for _, t in ipairs(texts) do
-    for line in (t.text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
-    left, right, bottom = math.min(left, t.x), math.max(right, t.x + t.width), math.max(bottom, t.y + t.height)
-  end
+  return refs, box
+end
 
+-- Without an angle, a surface which is on the page already is turned a little
+local function putOnPage(lines, formula, turn, tilt)
+  app.clearSelection()
+  local refs, box = findFormula(formula)
   local id = table.concat(lines, "\n")
   local last, dx, dy = drawn[id], nil, nil
   if last then dx, dy = findGraph(last) end
-  local turn = dx and last.turn + TURN or 30
-  local ok, g = pcall(graph.build, lines, turn)
+  turn, tilt = turn or (dx and last.turn + TURN or 30), tilt or (dx and last.tilt or 30)
+  local ok, g = pcall(graph.build, lines, turn, tilt)
   if not ok then
-    app.addToSelection(refs)
+    selectAgain(refs)
     return tell("No graph:\n" .. g)
   end
   if dx and not g.surface then  -- it is there already
-    app.addToSelection(refs)
+    selectAgain(refs)
     return app.refreshPage()
   end
 
@@ -140,9 +150,9 @@ function drawGraph()
     -- Below the formula, else beside it, else wherever it fits on the page
     local document = app.getDocumentStructure()
     local page = document.pages[document.currentPage]
-    x, y = left, bottom + 6
-    if y + g.height > page.pageHeight and right + 6 + g.width <= page.pageWidth then
-      x, y = right + 6, bottom - g.height
+    x, y = box.left, box.bottom + 6
+    if y + g.height > page.pageHeight and box.right + 6 + g.width <= page.pageWidth then
+      x, y = box.right + 6, box.bottom - g.height
     end
     x = math.max(0, math.min(x, page.pageWidth - g.width))
     y = math.max(0, math.min(y, page.pageHeight - g.height))
@@ -152,13 +162,32 @@ function drawGraph()
     for i = 1, #s.x do s.x[i], s.y[i] = s.x[i] + x, s.y[i] + y end
   end
   for _, t in ipairs(g.texts) do t.x, t.y = t.x + x, t.y + y end
-  local now = {turn = turn, x = x, y = y, strokes = {}, texts = {}}
+  local now = {turn = turn, tilt = tilt, x = x, y = y, strokes = {}, texts = {}}
   for i, ref in ipairs(app.addStrokes({strokes = g.strokes, allowUndoRedoAction = "grouped"})) do
     local s = g.strokes[i]
     now.strokes[ref] = {x = s.x[1], y = s.y[1], count = #s.x, last = {x = s.x[#s.x], y = s.y[#s.y]}}
   end
   for i, ref in ipairs(app.addTexts({texts = g.texts, allowUndoRedoAction = "grouped"})) do now.texts[ref] = g.texts[i] end
   drawn[id] = now
-  app.addToSelection(refs)
+  selectAgain(refs)
   app.refreshPage()
+end
+
+function drawGraph()
+  local texts, refs = takeSelectedTexts()
+  if #texts == 0 then
+    return tell("Type a formula with the text tool and press the shortcut again, or select one you typed before. For example\ny = sin(x)/x from -20 to 20\nz = sin(x)*cos(y)")
+  end
+  local lines = {}
+  for _, t in ipairs(texts) do
+    for line in (t.text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+  end
+
+  local ok, view = pcall(graph.view, lines)
+  local found, window = pcall(require, "window")
+  if not ok or not view or not found then return putOnPage(lines, texts) end
+  selectAgain(refs)
+  app.refreshPage()
+  local last = drawn[table.concat(lines, "\n")] or {turn = 30, tilt = 30}
+  window.show(table.concat(lines, "   "), view, last.turn, last.tilt, function(turn, tilt) putOnPage(lines, texts, turn, tilt) end)
 end
