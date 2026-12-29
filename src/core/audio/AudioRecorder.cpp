@@ -27,6 +27,10 @@ void AudioRecorder::stop() {
 
 auto AudioRecorder::isRecording() const -> bool { return this->portAudioProducer->isRecording(); }
 
+auto AudioRecorder::getChannels() const -> int { return this->audioQueue->getAudioAttributes().second; }
+
+auto AudioRecorder::takePeakLevel(size_t channel) -> float { return this->vorbisConsumer->takePeakLevel(channel); }
+
 auto AudioRecorder::getInputDevices() const -> std::vector<DeviceInfo> {
     return this->portAudioProducer->getInputDevices();
 }

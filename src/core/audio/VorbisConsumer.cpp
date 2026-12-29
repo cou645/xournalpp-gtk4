@@ -1,6 +1,7 @@
 #include "VorbisConsumer.h"
 
 #include <algorithm>  // for for_each, min, max
+#include <cmath>      // for abs
 #include <cstddef>    // for size_t
 #include <deque>      // for _Deque_iterator
 #include <iterator>   // for back_insert_iterator, back_in...
@@ -46,12 +47,18 @@ auto VorbisConsumer::start(fs::path const& file) -> bool {
         std::vector<float> buffer;
         buffer.reserve(buffer_size);  // efficiency
         float audioGain = static_cast<float>(this->settings.getAudioGain());
+        // Lowering the gain cannot repair input that is already too loud, so the meter never shows less than the input
+        float meterGain = std::max(1.0f, audioGain);
 
         while (!(this->stopConsumer || (audioQueue.hasStreamEnded() && audioQueue.empty()))) {
             audioQueue.waitForProducer(lock);
             while (audioQueue.size() > buffer_size || (audioQueue.hasStreamEnded() && !audioQueue.empty())) {
                 buffer.resize(0);
                 this->audioQueue.pop(std::back_inserter(buffer), buffer_size);
+                for (size_t i = 0; i < buffer.size(); i++) {
+                    auto& peak = this->peakLevels[i % static_cast<size_t>(channels)];
+                    peak = std::max(peak.load(), std::abs(buffer[i]) * meterGain);
+                }
                 // apply gain
                 if (audioGain != 1.0f) {
                     std::for_each(begin(buffer), end(buffer), [audioGain](auto& val) { val *= audioGain; });

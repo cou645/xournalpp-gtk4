@@ -15,15 +15,30 @@
 
 constexpr auto FRAMES_PER_BUFFER{64U};
 
+auto PortAudioProducer::findSelectedInputDevice() const -> PaDeviceIndex {
+    auto const& name = this->settings.getAudioInputDeviceName();
+    if (name.empty()) {
+        return this->settings.getAudioInputDevice();
+    }
+    for (auto i = this->sys.devicesBegin(); i != this->sys.devicesEnd(); ++i) {
+        if (i->maxInputChannels() > 0 && name == i->name()) {
+            return i->index();
+        }
+    }
+    g_warning("PortAudioProducer: Input device \"%s\" not found - using the default input device", name.c_str());
+    return Settings::AUDIO_INPUT_SYSTEM_DEFAULT;
+}
+
 auto PortAudioProducer::getInputDevices() const -> std::vector<DeviceInfo> {
     auto devCount = as_unsigned(this->sys.deviceCount());
     std::vector<DeviceInfo> deviceList;
     deviceList.reserve(devCount);
+    auto selectedIndex = findSelectedInputDevice();
 
     for (auto i = this->sys.devicesBegin(); i != sys.devicesEnd(); ++i) {
 
         if (i->isFullDuplexDevice() || i->isInputOnlyDevice()) {
-            DeviceInfo deviceInfo(&(*i), this->settings.getAudioInputDevice() == i->index());
+            DeviceInfo deviceInfo(&(*i), selectedIndex == i->index());
             deviceList.push_back(deviceInfo);
         }
     }
@@ -31,8 +46,16 @@ auto PortAudioProducer::getInputDevices() const -> std::vector<DeviceInfo> {
 }
 
 auto PortAudioProducer::getSelectedInputDevice() const -> DeviceInfo {
+    // deviceByIndex(-1) does not throw on this portaudiocpp version - it silently
+    // returns a zeroed-out Device (0 channels, empty name) wrapping a null PaDeviceInfo,
+    // instead of the PaException the catch below is meant to detect. AUDIO_INPUT_SYSTEM_DEFAULT
+    // must therefore be special-cased explicitly rather than relying on the exception path.
+    auto deviceIndex = findSelectedInputDevice();
+    if (deviceIndex == Settings::AUDIO_INPUT_SYSTEM_DEFAULT) {
+        return DeviceInfo(&sys.defaultInputDevice(), true);
+    }
     try {
-        return DeviceInfo(&sys.deviceByIndex(this->settings.getAudioInputDevice()), true);
+        return DeviceInfo(&sys.deviceByIndex(deviceIndex), true);
     } catch (const portaudio::PaException& e) {
         g_message(
                 "PortAudioProducer: Selected input device not found - fallback to default input device\nCaused by: %s",
@@ -56,6 +79,11 @@ auto PortAudioProducer::startRecording() -> bool {
     } catch (const portaudio::PaException&) {
         g_message("PortAudioProducer: Unable to find selected input device");
         return false;
+    }
+
+    // Settings saved before the name was stored: remember it from now on
+    if (this->settings.getAudioInputDeviceName().empty() && device->index() == this->settings.getAudioInputDevice()) {
+        this->settings.setAudioInputDevice(device->index(), device->name());
     }
 
     // Restrict recording channels to 2 as playback devices should have 2 channels at least
@@ -108,7 +136,9 @@ void PortAudioProducer::stopRecording() {
     if (this->inputStream) {
         try {
             if (this->inputStream->isActive()) {
-                this->inputStream->stop();
+                // Not stop(): it waits for the device to deliver audio, which hangs the UI if it never does
+                // (e.g. the monitor of a silent speaker)
+                this->inputStream->abort();
             }
         } catch (const portaudio::PaException&) {
             g_message("PortAudioProducer: Closing stream failed");

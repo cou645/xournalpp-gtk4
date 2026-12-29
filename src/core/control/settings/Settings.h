@@ -556,11 +556,16 @@ public:
 
     static constexpr PaDeviceIndex AUDIO_INPUT_SYSTEM_DEFAULT = -1;
     PaDeviceIndex getAudioInputDevice() const;
-    void setAudioInputDevice(PaDeviceIndex deviceIndex);
+    /// Identifies the device: its index changes when audio hardware is added, removed or busy.
+    /// Empty for the system default, and in settings saved before the name was stored.
+    std::string const& getAudioInputDeviceName() const;
+    void setAudioInputDevice(PaDeviceIndex deviceIndex, std::string deviceName);
 
     static constexpr PaDeviceIndex AUDIO_OUTPUT_SYSTEM_DEFAULT = -1;
     PaDeviceIndex getAudioOutputDevice() const;
-    void setAudioOutputDevice(PaDeviceIndex deviceIndex);
+    /// See getAudioInputDeviceName()
+    std::string const& getAudioOutputDeviceName() const;
+    void setAudioOutputDevice(PaDeviceIndex deviceIndex, std::string deviceName);
 
     double getAudioSampleRate() const;
     void setAudioSampleRate(double sampleRate);
@@ -1328,11 +1333,13 @@ private:
      * The index of the audio device used for recording
      */
     PaDeviceIndex audioInputDevice{};
+    std::string audioInputDeviceName;
 
     /**
      * The index of the audio device used for playback
      */
     PaDeviceIndex audioOutputDevice{};
+    std::string audioOutputDeviceName;
 
     /**
      * The sample rate used for recording

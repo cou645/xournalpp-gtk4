@@ -305,6 +305,47 @@
               </object>
             </child>
             <child>
+              <object class="GtkBox" id="audioLevelBox">
+                <property name="visible">0</property>
+                <property name="name">audioLevelBox</property>
+                <property name="spacing">8</property>
+                <property name="margin-start">10</property>
+                <property name="margin-end">10</property>
+                <property name="margin-top">4</property>
+                <property name="margin-bottom">4</property>
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">3</property>
+                    <property name="valign">center</property>
+                    <child>
+                      <object class="GtkLevelBar" id="audioLevelLeft">
+                        <property name="name">audioLevelLeft</property>
+                        <property name="width-request">200</property>
+                        <accessibility>
+                          <relation name="labelled-by">lbAudioLevel</relation>
+                        </accessibility>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLevelBar" id="audioLevelRight">
+                        <property name="name">audioLevelRight</property>
+                        <property name="width-request">200</property>
+                        <accessibility>
+                          <relation name="labelled-by">lbAudioLevel</relation>
+                        </accessibility>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="lbAudioLevel">
+                    <property name="name">lbAudioLevel</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
               <object class="GtkCenterBox" id="statusbar">
                 <property name="visible">0</property>
                 <property name="name">statusbar</property>

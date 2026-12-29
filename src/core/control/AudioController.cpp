@@ -1,11 +1,14 @@
 #include "AudioController.h"
 
-#include <array>   // for array
-#include <cstdio>  // for snprintf
-#include <ctime>   // for tm, localtime, time
-#include <string>  // for string, allocator
+#include <algorithm>  // for clamp, max
+#include <array>      // for array
+#include <cmath>      // for log10
+#include <cstdio>     // for snprintf
+#include <ctime>      // for tm, localtime, time
+#include <string>     // for string, allocator
 
-#include <glib.h>  // for g_get_monotonic_time
+#include <glib.h>     // for g_get_monotonic_time
+#include <gtk/gtk.h>  // for GtkLevelBar
 
 #include "audio/AudioPlayer.h"                   // for AudioPlayer
 #include "audio/AudioRecorder.h"                 // for AudioRecorder
@@ -16,6 +19,7 @@
 #include "gui/MainWindow.h"                      // for MainWindow
 #include "gui/toolbarMenubar/ToolMenuHandler.h"  // for ToolMenuHandler
 #include "util/XojMsgBox.h"                      // for XojMsgBox
+#include "util/glib_casts.h"                     // for wrap_v
 #include "util/i18n.h"                           // for _
 #include "util/safe_casts.h"                     // for as_signed
 
@@ -57,6 +61,8 @@ auto AudioController::startRecording() -> bool {
         if (!isRecording) {
             audioFilename = "";
             this->timestamp = 0;
+        } else {
+            showLevelMeter();
         }
 
         return isRecording;
@@ -64,7 +70,55 @@ auto AudioController::startRecording() -> bool {
     return false;
 }
 
+constexpr guint LEVEL_INTERVAL_MS = 50;
+constexpr int TOO_LOUD_TICKS = 2000 / LEVEL_INTERVAL_MS;
+constexpr double LEVEL_RANGE_DB = 60;
+constexpr double TOO_LOUD_DB = -1;
+constexpr double LEVEL_FALL_PER_TICK = 0.03;
+
+constexpr std::array LEVEL_BARS = {"audioLevelLeft", "audioLevelRight"};
+
+void AudioController::showLevelMeter() {
+    auto* win = this->control.getWindow();
+    for (size_t i = 0; i < LEVEL_BARS.size(); i++) {
+        this->audioRecorder->takePeakLevel(i);  // forget the previous recording
+    }
+    this->levels = {};
+    gtk_widget_set_visible(win->get("audioLevelRight"), this->audioRecorder->getChannels() > 1);
+    updateLevelMeter(this);
+    gtk_widget_set_visible(win->get("audioLevelBox"), true);
+    this->levelTimer = g_timeout_add(LEVEL_INTERVAL_MS, xoj::util::wrap_v<&AudioController::updateLevelMeter>, this);
+}
+
+void AudioController::hideLevelMeter() {
+    this->levelTimer.cancel();
+    gtk_widget_set_visible(this->control.getWindow()->get("audioLevelBox"), false);
+}
+
+auto AudioController::updateLevelMeter(AudioController* self) -> bool {
+    auto* win = self->control.getWindow();
+    bool anyTooLoud = false;
+    for (size_t i = 0; i < LEVEL_BARS.size(); i++) {
+        auto& level = self->levels[i];
+        auto* bar = win->get(LEVEL_BARS[i]);
+        double db = 20 * std::log10(std::max(self->audioRecorder->takePeakLevel(i), 1e-6f));
+        level.shown = std::max(std::clamp(1 + db / LEVEL_RANGE_DB, 0.0, 1.0), level.shown - LEVEL_FALL_PER_TICK);
+        gtk_level_bar_set_value(GTK_LEVEL_BAR(bar), level.shown);
+
+        level.tooLoudTicks = db >= TOO_LOUD_DB ? TOO_LOUD_TICKS : std::max(level.tooLoudTicks - 1, 0);
+        if (level.tooLoudTicks > 0) {
+            gtk_widget_add_css_class(bar, "too-loud");
+            anyTooLoud = true;
+        } else {
+            gtk_widget_remove_css_class(bar, "too-loud");
+        }
+    }
+    gtk_label_set_text(GTK_LABEL(win->get("lbAudioLevel")), anyTooLoud ? _("Too loud") : _("Recording level"));
+    return true;
+}
+
 auto AudioController::stopRecording() -> bool {
+    hideLevelMeter();
     if (this->audioRecorder->isRecording()) {
         audioFilename = "";
         this->timestamp = 0;

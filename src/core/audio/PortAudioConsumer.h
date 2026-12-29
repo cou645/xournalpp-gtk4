@@ -36,6 +36,9 @@ public:
     void stopPlaying();
 
 private:
+    /// Current index of the device chosen in the settings, or AUDIO_OUTPUT_SYSTEM_DEFAULT if it is missing
+    PaDeviceIndex findSelectedOutputDevice() const;
+
     portaudio::System& sys{portaudio::System::instance()};
     AudioPlayer& audioPlayer;
     AudioQueue<float>& audioQueue;

@@ -1222,17 +1222,19 @@ void SettingsDialog::save() {
     size_t selectedInputDeviceIndex =
             static_cast<size_t>(gtk_combo_box_get_active(GTK_COMBO_BOX(builder.get("cbAudioInputDevice"))));
     if (selectedInputDeviceIndex == 0) {
-        settings->setAudioInputDevice(Settings::AUDIO_INPUT_SYSTEM_DEFAULT);
+        settings->setAudioInputDevice(Settings::AUDIO_INPUT_SYSTEM_DEFAULT, {});
     } else if (selectedInputDeviceIndex - 1 < this->audioInputDevices.size()) {
-        settings->setAudioInputDevice(this->audioInputDevices[selectedInputDeviceIndex - 1].getIndex());
+        auto const& device = this->audioInputDevices[selectedInputDeviceIndex - 1];
+        settings->setAudioInputDevice(device.getIndex(), device.getDeviceName());
     }
 
     size_t selectedOutputDeviceIndex =
             static_cast<size_t>(gtk_combo_box_get_active(GTK_COMBO_BOX(builder.get("cbAudioOutputDevice"))));
     if (selectedOutputDeviceIndex == 0) {
-        settings->setAudioOutputDevice(Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT);
+        settings->setAudioOutputDevice(Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT, {});
     } else if (selectedOutputDeviceIndex - 1 < this->audioOutputDevices.size()) {
-        settings->setAudioOutputDevice(this->audioOutputDevices[selectedOutputDeviceIndex - 1].getIndex());
+        auto const& device = this->audioOutputDevices[selectedOutputDeviceIndex - 1];
+        settings->setAudioOutputDevice(device.getIndex(), device.getDeviceName());
     }
 
     switch (gtk_combo_box_get_active(GTK_COMBO_BOX(builder.get("cbAudioSampleRate")))) {

@@ -14,11 +14,14 @@
 #include "config-features.h"  // for ENABLE_AUDIO
 #ifdef ENABLE_AUDIO
 
+#include <array>    // for array
 #include <cstddef>  // for size_t
 #include <memory>   // for make_unique, unique_ptr
 #include <vector>   // for vector
 
 #include <portaudiocpp/PortAudioCpp.hxx>  // for AutoSystem
+
+#include "util/raii/GSourceURef.h"  // for GSourceURef
 
 #include "filesystem.h"  // for path
 
@@ -53,6 +56,10 @@ public:
     std::vector<DeviceInfo> getInputDevices() const;
 
 private:
+    void showLevelMeter();
+    void hideLevelMeter();
+    static bool updateLevelMeter(AudioController* self);
+
     Settings& settings;
     Control& control;
 
@@ -66,6 +73,13 @@ private:
 
     fs::path audioFilename;
     size_t timestamp = 0;
+
+    xoj::util::GSourceURef levelTimer;
+    struct ChannelLevel {
+        double shown = 0;
+        int tooLoudTicks = 0;
+    };
+    std::array<ChannelLevel, 2> levels;
 };
 #else
 class AudioController final {};

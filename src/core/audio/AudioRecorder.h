@@ -11,8 +11,9 @@
 
 #pragma once
 
-#include <memory>  // for make_unique, unique_ptr
-#include <vector>  // for vector
+#include <cstddef>  // for size_t
+#include <memory>   // for make_unique, unique_ptr
+#include <vector>   // for vector
 
 #include "filesystem.h"  // for path
 
@@ -35,6 +36,9 @@ public:
     bool start(fs::path const& file);
     void stop();
     [[nodiscard]] bool isRecording() const;
+    [[nodiscard]] int getChannels() const;
+    /// Loudest sample of the channel (0 or 1) since the last call (1.0 is full scale)
+    float takePeakLevel(size_t channel);
     std::vector<DeviceInfo> getInputDevices() const;
 
 private:

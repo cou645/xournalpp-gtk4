@@ -209,3 +209,14 @@ label.setting-touch-indicator {
 label.setting-touch-indicator.pressed {
     background: radial-gradient(circle at center, red 0%, red 20%, alpha(red, .1) 60%, alpha(red, 0) 100%);
 }
+
+/* Recording level (left above right): green, red when too loud */
+#audioLevelBox block.filled {
+	background-color: #2e9e4f;
+	border-color: #2e9e4f;
+}
+
+#audioLevelBox levelbar.too-loud block.filled {
+	background-color: #d32f2f;
+	border-color: #d32f2f;
+}

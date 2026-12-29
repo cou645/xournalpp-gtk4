@@ -41,6 +41,9 @@ public:
     void stopRecording();
 
 private:
+    /// Current index of the device chosen in the settings, or AUDIO_INPUT_SYSTEM_DEFAULT if it is missing
+    PaDeviceIndex findSelectedInputDevice() const;
+
     portaudio::System& sys{portaudio::System::instance()};
     Settings& settings;
 

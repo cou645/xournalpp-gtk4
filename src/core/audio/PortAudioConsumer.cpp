@@ -16,13 +16,29 @@
 
 constexpr auto FRAMES_PER_BUFFER{64U};
 
+auto PortAudioConsumer::findSelectedOutputDevice() const -> PaDeviceIndex {
+    auto const& settings = this->audioPlayer.getSettings();
+    auto const& name = settings.getAudioOutputDeviceName();
+    if (name.empty()) {
+        return settings.getAudioOutputDevice();
+    }
+    for (auto i = this->sys.devicesBegin(); i != this->sys.devicesEnd(); ++i) {
+        if (i->maxOutputChannels() > 0 && name == i->name()) {
+            return i->index();
+        }
+    }
+    g_warning("PortAudioConsumer: Output device \"%s\" not found - using the default output device", name.c_str());
+    return Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT;
+}
+
 auto PortAudioConsumer::getOutputDevices() const -> std::vector<DeviceInfo> {
     std::vector<DeviceInfo> deviceList;
     deviceList.reserve(as_unsigned(this->sys.deviceCount()));
+    auto selectedIndex = findSelectedOutputDevice();
 
     for (auto i = this->sys.devicesBegin(); i != sys.devicesEnd(); ++i) {
         if (i->isFullDuplexDevice() || i->isOutputOnlyDevice()) {
-            DeviceInfo deviceInfo(&(*i), this->audioPlayer.getSettings().getAudioOutputDevice() == i->index());
+            DeviceInfo deviceInfo(&(*i), selectedIndex == i->index());
             deviceList.push_back(deviceInfo);
         }
     }
@@ -30,8 +46,15 @@ auto PortAudioConsumer::getOutputDevices() const -> std::vector<DeviceInfo> {
 }
 
 auto PortAudioConsumer::getSelectedOutputDevice() const -> DeviceInfo {
+    // Same portaudiocpp quirk as PortAudioProducer::getSelectedInputDevice(): deviceByIndex(-1)
+    // does not throw, so AUDIO_OUTPUT_SYSTEM_DEFAULT must be special-cased explicitly instead of
+    // relying on the exception-based fallback below.
+    auto deviceIndex = findSelectedOutputDevice();
+    if (deviceIndex == Settings::AUDIO_OUTPUT_SYSTEM_DEFAULT) {
+        return DeviceInfo(&sys.defaultOutputDevice(), true);
+    }
     try {
-        return DeviceInfo(&sys.deviceByIndex(this->audioPlayer.getSettings().getAudioOutputDevice()), true);
+        return DeviceInfo(&sys.deviceByIndex(deviceIndex), true);
     } catch (const portaudio::PaException& e) {
         g_warning("PortAudioConsumer: Selected output device was not found - fallback to default output device\nCaused "
                   "by: %s",
@@ -62,6 +85,12 @@ auto PortAudioConsumer::startPlaying() -> bool {
     } catch (const portaudio::PaException&) {
         g_warning("PortAudioConsumer: Unable to find selected output device");
         return false;
+    }
+
+    // Settings saved before the name was stored: remember it from now on
+    auto& settings = this->audioPlayer.getSettings();
+    if (settings.getAudioOutputDeviceName().empty() && device->index() == settings.getAudioOutputDevice()) {
+        settings.setAudioOutputDevice(device->index(), device->name());
     }
 
     if (device->maxOutputChannels() < channels) {

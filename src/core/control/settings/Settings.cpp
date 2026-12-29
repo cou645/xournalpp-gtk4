@@ -706,9 +706,13 @@ void Settings::parseItem(xmlDocPtr doc, xmlNodePtr cur) {
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("defaultSeekTime")) == 0) {
         this->defaultSeekTime =
                 static_cast<unsigned int>(tempg_ascii_strtod(reinterpret_cast<const char*>(value), nullptr));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioInputDeviceName")) == 0) {
+        this->audioInputDeviceName = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioInputDevice")) == 0) {
         this->audioInputDevice =
                 static_cast<PaDeviceIndex>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
+    } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioOutputDeviceName")) == 0) {
+        this->audioOutputDeviceName = reinterpret_cast<const char*>(value);
     } else if (xmlStrcmp(name, reinterpret_cast<const xmlChar*>("audioOutputDevice")) == 0) {
         this->audioOutputDevice =
                 static_cast<PaDeviceIndex>(g_ascii_strtoll(reinterpret_cast<const char*>(value), nullptr, 10));
@@ -1266,7 +1270,9 @@ void Settings::save() {
 #ifdef ENABLE_AUDIO
     saveProperty("audioFolder", char_cast(this->audioFolder.u8string().c_str()), root);
     SAVE_INT_PROP(audioInputDevice);
+    SAVE_STRING_PROP(audioInputDeviceName);
     SAVE_INT_PROP(audioOutputDevice);
+    SAVE_STRING_PROP(audioOutputDeviceName);
     SAVE_DOUBLE_PROP(audioSampleRate);
     SAVE_DOUBLE_PROP(audioGain);
     SAVE_INT_PROP(defaultSeekTime);
@@ -2568,21 +2574,27 @@ void Settings::setAudioFolder(fs::path audioFolder) {
 
 auto Settings::getAudioInputDevice() const -> PaDeviceIndex { return this->audioInputDevice; }
 
-void Settings::setAudioInputDevice(PaDeviceIndex deviceIndex) {
-    if (this->audioInputDevice == deviceIndex) {
+auto Settings::getAudioInputDeviceName() const -> std::string const& { return this->audioInputDeviceName; }
+
+void Settings::setAudioInputDevice(PaDeviceIndex deviceIndex, std::string deviceName) {
+    if (this->audioInputDevice == deviceIndex && this->audioInputDeviceName == deviceName) {
         return;
     }
     this->audioInputDevice = deviceIndex;
+    this->audioInputDeviceName = std::move(deviceName);
     save();
 }
 
 auto Settings::getAudioOutputDevice() const -> PaDeviceIndex { return this->audioOutputDevice; }
 
-void Settings::setAudioOutputDevice(PaDeviceIndex deviceIndex) {
-    if (this->audioOutputDevice == deviceIndex) {
+auto Settings::getAudioOutputDeviceName() const -> std::string const& { return this->audioOutputDeviceName; }
+
+void Settings::setAudioOutputDevice(PaDeviceIndex deviceIndex, std::string deviceName) {
+    if (this->audioOutputDevice == deviceIndex && this->audioOutputDeviceName == deviceName) {
         return;
     }
     this->audioOutputDevice = deviceIndex;
+    this->audioOutputDeviceName = std::move(deviceName);
     save();
 }
 
