@@ -39,12 +39,12 @@ local function trim(s)
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- Runs a shell command and returns its first line of stdout (trimmed), or
+-- Runs a shell command and returns its stdout (trimmed), or
 -- nil if the command failed / isn't available. Never throws.
 local function shell(cmd)
     local ok, handle = pcall(io.popen, cmd .. " 2>/dev/null")
     if not ok or handle == nil then return nil end
-    local out = handle:read("*l")
+    local out = handle:read("*a")
     handle:close()
     return trim(out)
 end
@@ -66,12 +66,16 @@ local ASOUNDRC_MARKER_BEGIN = "# --- SystemAudioMonitor plugin (Xournal++) ---"
 local ASOUNDRC_MARKER_END = "# --- end SystemAudioMonitor plugin ---"
 local PCM_NAME = "xournal_system_audio"
 
+-- Returns "" if the file doesn't exist, or nil and the error if it can't be read.
 local function readFile(path)
-    local f = io.open(path, "r")
-    if not f then return "" end
-    local content = f:read("*a") or ""
+    local f, err, code = io.open(path, "r")
+    if not f then
+        if code == 2 then return "" end  -- ENOENT
+        return nil, err
+    end
+    local content, readErr = f:read("*a")
     f:close()
-    return content
+    return content, readErr
 end
 
 local function writeFile(path, content)
@@ -115,7 +119,13 @@ local function setupLinux()
     end
 
     local asoundrcPath = home .. "/.asoundrc"
-    local existing = stripOldBlock(readFile(asoundrcPath))
+    local current, readErr = readFile(asoundrcPath)
+    if not current then
+        app.openDialog("Couldn't read " .. asoundrcPath .. ", so it was left unchanged:\n" .. tostring(readErr),
+                       {"OK"}, "", true)
+        return
+    end
+    local existing = stripOldBlock(current)
     local block = ASOUNDRC_MARKER_BEGIN .. "\n" ..
                   "pcm." .. PCM_NAME .. " {\n" ..
                   "    type pulse\n" ..
