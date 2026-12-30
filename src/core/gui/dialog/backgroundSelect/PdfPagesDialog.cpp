@@ -82,8 +82,8 @@ void PdfPagesDialog::updateOkButton() {
     gtk_widget_set_sensitive(okButton, valid);
 }
 
-void PdfPagesDialog::onlyNotUsedCallback(GtkToggleButton* tb, PdfPagesDialog* dlg) {
-    bool hideIfUsed = gtk_toggle_button_get_active(tb);
+void PdfPagesDialog::onlyNotUsedCallback(GtkCheckButton* tb, PdfPagesDialog* dlg) {
+    bool hideIfUsed = gtk_check_button_get_active(tb);
     for (const auto& p: dlg->entries) {
         auto* pv = static_cast<PdfElementView*>(p.get());
         pv->setHideIfUsed(hideIfUsed);

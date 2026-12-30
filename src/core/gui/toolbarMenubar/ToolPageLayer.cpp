@@ -38,9 +38,9 @@ ShowLayerEntry::ShowLayerEntry(LayerController* lc, Layer::Index id) noexcept: c
         Layer::Index id;
     };
     this->callbackHandler =
-            g_signal_connect_data(checkButton, "toggled", G_CALLBACK(+[](GtkToggleButton* btn, gpointer data) {
+            g_signal_connect_data(checkButton, "toggled", G_CALLBACK(+[](GtkCheckButton* btn, gpointer data) {
                                       Data* d = reinterpret_cast<Data*>(data);
-                                      d->lc->setLayerVisible(d->id, gtk_toggle_button_get_active(btn));
+                                      d->lc->setLayerVisible(d->id, gtk_check_button_get_active(btn));
                                   }),
                                   new Data{lc, id}, xoj::util::closure_notify_cb<Data>, GConnectFlags(0));
     gtk_widget_set_margin_end(checkButton, 4);
