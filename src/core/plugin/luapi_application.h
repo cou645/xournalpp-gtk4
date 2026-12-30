@@ -2904,6 +2904,40 @@ static int applib_setZoom(lua_State* L) {
 
 
 /**
+ * Zooms so the current page fits entirely inside the visible window, both width and height
+ * (unlike the "zoom-fit" action/toolbar button, which only fits the page width). This is the
+ * same computation Presentation Mode uses to fit a page, applied as a one-off zoom change --
+ * without switching view mode. Useful after a plugin resizes the current page to something far
+ * taller or wider than the window (e.g. importing a document whose native page size doesn't match
+ * Xournal++'s), so the imported content is immediately visible without the user having to zoom out
+ * or scroll to find it.
+ *
+ * Example: app.zoomToFitPage()
+ **/
+static int applib_zoomToFitPage(lua_State* L) {
+    Plugin* plugin = Plugin::getPluginFromLua(L);
+    Control* control = plugin->getControl();
+    PageRef const& page = control->getCurrentPage();
+    if (!page) {
+        return luaL_error(L, "No page!");
+    }
+
+    ZoomControl* zoomControl = control->getZoomControl();
+    auto visibleRect = zoomControl->getVisibleRect();
+    double zoomWidth = visibleRect.width / (page->getWidth() + 14.0);
+    double zoomHeight = visibleRect.height / (page->getHeight() + 14.0);
+    double newZoom = std::min(zoomWidth, zoomHeight);
+
+    zoomControl->setZoomFitMode(false);
+    zoomControl->startZoomSequence();
+    zoomControl->zoomSequenceChange(newZoom, false);
+    zoomControl->endZoomSequence();
+
+    return 0;
+}
+
+
+/**
  * Exports the current document as a pdf or as a svg or png image
  *
  * @param opts {outputFile:string, range:string, background:string, progressiveMode: boolean, backend: string}
@@ -3967,6 +4001,7 @@ static const luaL_Reg applib[] = {
         {"getDisplayDpi", applib_getDisplayDpi},
         {"getZoom", applib_getZoom},
         {"setZoom", applib_setZoom},
+        {"zoomToFitPage", applib_zoomToFitPage},
         {"export", applib_export},
         {"addStrokes", applib_addStrokes},
         {"addSplines", applib_addSplines},
